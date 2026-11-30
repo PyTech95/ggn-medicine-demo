@@ -39,3 +39,10 @@ Web service, runtime Python:
 On the free plan the disk is temporary, so demo data resets to the starting state after a restart or redeploy.
 
 Built by Pytech Digital Private Limited.
+
+## Android demo apps
+
+`android/` holds a small WebView app with two flavours, **GGN Patient** and **GGN Rider**, that open the live demo in
+app mode (`?app=patient` / `?app=rider`) with camera (QR scan, box photo), location and file upload support.
+The GitHub Actions workflow `.github/workflows/android.yml` builds both APKs on every change under `android/` and
+publishes them as a GitHub release.

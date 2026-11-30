@@ -226,3 +226,14 @@ label.f { display: block; font-size: 12.5px; font-weight: 600; color: var(--mute
 .sos { background: var(--red); color: #fff; border: 0; border-radius: 10px; padding: 7px 12px; font-weight: 800; cursor: pointer; }
 .foot { text-align: center; color: var(--muted); font-size: 12px; margin-top: 24px; }
 @media print { .d-side, .no-print { display: none !important; } .d-wrap { display: block; } }
+
+/* in-app (Android) mode */
+.in-app .m-side { display: none !important; }
+.in-app .m-wrap { padding: 0 !important; background: var(--bg) !important; }
+.in-app .m-shell { border: 0 !important; border-radius: 0 !important; box-shadow: none !important; max-height: none !important;
+  min-height: 100vh !important; overflow: visible !important; max-width: none; padding-bottom: 70px !important; }
+.in-app .m-nav { position: fixed !important; max-width: none; }
+.app-hero { background: linear-gradient(160deg, #0E5E6F, #0B4D5B); color: #fff; padding: 48px 24px 32px; text-align: center; }
+.app-hero.rider { background: linear-gradient(160deg, #15936B, #0F6B4F); }
+.app-hero svg { width: 72px; height: 72px; background: #fff; border-radius: 18px; padding: 4px; }
+.app-hero h1 { font-size: 26px; margin: 14px 0 6px; } .app-hero p { margin: 0; opacity: .9; font-size: 14px; }

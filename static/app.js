@@ -8,18 +8,21 @@ const fmtTime = ts => ts ? new Date(ts * 1000).toLocaleTimeString('en-IN', { hou
 const fmtDate = d => d ? new Date(d + 'T00:00:00+05:30').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' }) : '';
 const LOGO = '<svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg"><rect width="48" height="48" rx="12" fill="#0E5E6F"/><path d="M24 8.5c-6.7 0-12.1 5.3-12.1 11.9 0 8.7 12.1 18.6 12.1 18.6s12.1-9.9 12.1-18.6C36.1 13.8 30.7 8.5 24 8.5z" fill="#fff"/><rect x="21.7" y="14.3" width="4.6" height="12.4" rx="1.2" fill="#15936B"/><rect x="17.8" y="18.2" width="12.4" height="4.6" rx="1.2" fill="#15936B"/></svg>';
 
+const APP = new URLSearchParams(location.search).get('app');  // 'patient' | 'rider' inside the Android apps
+const STORE = APP ? localStorage : sessionStorage;
+if (APP) document.documentElement.classList.add('in-app');
 const S = {
-  token: sessionStorage.getItem('ggn_token'),
-  user: JSON.parse(sessionStorage.getItem('ggn_user') || 'null'),
+  token: STORE.getItem('ggn_token'),
+  user: JSON.parse(STORE.getItem('ggn_user') || 'null'),
   cfg: null, timers: [], maps: {}, layers: {}, fitted: {}, keys: {}, W: null, qr: null,
 };
 const HOME = { patient: '#/p', rider: '#/r', lab: '#/lab', admin: '#/admin', distributor: '#/dist' };
 
 function setSession(tok, user) {
   S.token = tok; S.user = user;
-  sessionStorage.setItem('ggn_token', tok); sessionStorage.setItem('ggn_user', JSON.stringify(user));
+  STORE.setItem('ggn_token', tok); STORE.setItem('ggn_user', JSON.stringify(user));
 }
-function logout() { sessionStorage.removeItem('ggn_token'); sessionStorage.removeItem('ggn_user'); S.token = null; S.user = null; location.hash = '#/'; }
+function logout() { STORE.removeItem('ggn_token'); STORE.removeItem('ggn_user'); S.token = null; S.user = null; if (location.hash === '#/' || !location.hash) route(); else location.hash = '#/'; }
 
 async function api(method, path, body, form) {
   const opt = { method, headers: {} };
@@ -116,7 +119,7 @@ function drawMap(id, items, line) {
 /* ------------------------------------------------------------ shells */
 function patientNav(on) {
   const a = (h, i, l, k) => `<a href="${h}" class="${k === on ? 'on' : ''}"><span class="i">${i}</span>${l}</a>`;
-  return `<nav class="m-nav">${a('#/p', '⌂', 'Home', 'home')}${a('#/p/book', '+', 'Book', 'book')}${a('#/p#reports', '▤', 'Reports', 'rep')}<a href="#/" ><span class="i">⇄</span>Demo</a></nav>`;
+  return `<nav class="m-nav">${a('#/p', '⌂', 'Home', 'home')}${a('#/p/book', '+', 'Book', 'book')}${a('#/p#reports', '▤', 'Reports', 'rep')}${APP ? '' : '<a href="#/" ><span class="i">⇄</span>Demo</a>'}</nav>`;
 }
 function sideGuide(role) {
   const tips = {
@@ -162,6 +165,7 @@ async function route() {
   for (const [re, fn, role] of routes) {
     const m = h.match(re);
     if (!m) continue;
+    if (APP && S.user && S.user.role !== APP) { logout(); return; }
     if (role && (!S.user || S.user.role !== role)) { location.hash = S.user ? HOME[S.user.role] : '#/'; return; }
     if (!S.cfg) S.cfg = await api('GET', '/api/config').catch(() => null);
     window.scrollTo(0, 0);
@@ -173,6 +177,7 @@ window.addEventListener('hashchange', route);
 
 /* ------------------------------------------------------------ landing & login */
 async function landing() {
+  if (APP) return appLogin();
   const acc = await api('GET', '/api/demo/accounts').catch(() => []);
   const by = p => acc.find(a => a.phone === p);
   const card = (p, tag, desc) => {
@@ -212,6 +217,22 @@ async function landing() {
      <p class="tiny muted mt">New numbers are registered as patients. The OTP is shown on screen in this demo instead of SMS.</p></div>
    <div class="foot">Demo by Pytech Digital Private Limited · demo data only; no real payments, calls or messages.</div></div>`;
 }
+async function appLogin() {
+  if (S.user && S.user.role === APP) { location.hash = HOME[APP]; return; }
+  const rider = APP === 'rider';
+  const acc = await api('GET', '/api/demo/accounts').catch(() => []);
+  const demos = rider ? acc.filter(a => a.role === 'rider') : acc.filter(a => a.role === 'patient');
+  $('#app').innerHTML = `<div class="m-wrap"><div class="m-shell" style="background:#fff">
+    <div class="app-hero ${rider ? 'rider' : ''}">${LOGO}<h1>GGN ${rider ? 'Rider' : 'Patient'}</h1>
+      <p>${rider ? 'Jobs, pickups and handovers for the GGN field team in Gurugram.' : 'Home sample collection in Gurugram, booked in a minute.'}</p></div>
+    <div class="m-body">
+      <div id="otpbox"><label class="f">Mobile number</label><input class="in" id="ph" inputmode="numeric" maxlength="10" placeholder="10-digit mobile number">
+      <button class="btn block mt ${rider ? 'green' : ''}" onclick="reqOtp()">Get OTP</button></div>
+      <div class="sec">Demo accounts</div>
+      ${demos.map(u => `<button class="card bcard" style="width:100%;text-align:left;cursor:pointer" onclick="demoLogin('${u.phone}')"><div class="row"><div><b>${esc(u.name)}</b><div class="small muted">${esc(rider ? (u.title || 'Rider') : 'Patient')} · ${esc(u.phone)}</div></div><span class="pill teal">Use</span></div></button>`).join('')}
+      <p class="tiny muted mt">Demo app by Pytech Digital. OTPs are shown on screen; no real payments, calls or SMS.</p>
+    </div></div></div>`;
+}
 async function demoLogin(phone) {
   const acc = await api('GET', '/api/demo/accounts').catch(() => []);
   const u = acc.find(a => a.phone === String(phone)) || acc.find(a => String(a.id) === String(phone));
@@ -234,6 +255,7 @@ async function verifyOtp(phone) {
   const nm = $('#nm');
   const r = await act(() => api('POST', '/api/auth/verify-otp', { phone, otp: $('#otp').value, name: nm ? nm.value : '' }));
   if (!r) return;
+  if (APP && r.user.role !== APP) { toast(APP === 'rider' ? 'This number is not registered as a rider' : 'Please use the GGN Rider app for this number', 'err'); return; }
   setSession(r.token, r.user); location.hash = HOME[r.user.role];
 }
 

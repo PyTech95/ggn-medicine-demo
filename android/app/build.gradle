@@ -1,0 +1,44 @@
+plugins {
+    id 'com.android.application'
+}
+
+def demoUrl = 'https://ggn-medicine-demo.onrender.com/'
+
+android {
+    namespace 'com.pytech.ggn'
+    compileSdk 35
+
+    defaultConfig {
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '1.0-demo'
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    flavorDimensions 'role'
+    productFlavors {
+        patient {
+            dimension 'role'
+            applicationId 'com.pytechdigital.ggn.patient'
+            buildConfigField 'String', 'START_URL', "\"${demoUrl}?app=patient\""
+        }
+        rider {
+            dimension 'role'
+            applicationId 'com.pytechdigital.ggn.rider'
+            buildConfigField 'String', 'START_URL', "\"${demoUrl}?app=rider\""
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.core:core:1.13.1'
+}
