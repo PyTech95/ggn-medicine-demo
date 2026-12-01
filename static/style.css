@@ -77,13 +77,13 @@ label.f { display: block; font-size: 12.5px; font-weight: 600; color: var(--mute
 /* mobile shell */
 .m-wrap { display: flex; justify-content: center; gap: 28px; padding: 0; min-height: 100vh; }
 .m-shell { width: 100%; max-width: 440px; background: var(--bg); min-height: 100vh; position: relative; padding-bottom: 70px; }
-.m-top { background: var(--teal); color: #fff; padding: 14px 16px 16px; position: sticky; top: 0; z-index: 500; }
+.m-top { background: var(--teal); color: #fff; padding: 14px 16px 16px; position: sticky; top: 0; z-index: 1100; }
 .m-top .t { font-weight: 750; font-size: 16px; } .m-top .s { font-size: 12.5px; opacity: .85; }
 .brand-s { display: flex; align-items: center; gap: 10px; }
 .brand-s svg { width: 34px; height: 34px; border-radius: 9px; background: #fff; padding: 2px; }
 .m-body { padding: 14px; }
 .m-nav { position: fixed; bottom: 0; width: 100%; max-width: 440px; background: #fff; border-top: 1px solid var(--line-2);
-  display: flex; justify-content: space-around; padding: 8px 0 calc(8px + env(safe-area-inset-bottom)); z-index: 600; }
+  display: flex; justify-content: space-around; padding: 8px 0 calc(8px + env(safe-area-inset-bottom)); z-index: 1100; }
 .m-nav a { color: var(--muted); font-size: 12px; font-weight: 600; text-align: center; text-decoration: none; }
 .m-nav a.on { color: var(--teal); }
 .m-nav a .i { display: block; font-size: 18px; }
