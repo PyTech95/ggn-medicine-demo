@@ -1,0 +1,394 @@
+'use strict';
+/* Swansetu · GGN — shared front-end code: helpers, API, maps, shells, router, login. No build step. */
+
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const rupee = n => '₹' + Math.round(Number(n || 0)).toLocaleString('en-IN');
+const TZ = { timeZone: 'Asia/Kolkata' };
+const fmtTime = ts => ts ? new Date(ts * 1000).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', ...TZ }) : '';
+const fmtDT = ts => ts ? new Date(ts * 1000).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', ...TZ }) : '';
+const fmtDate = d => d ? new Date(d + 'T00:00:00+05:30').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', ...TZ }) : '';
+const fmtDay = ts => ts ? new Date(ts * 1000).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', ...TZ }) : '';
+const initials = n => String(n || '').split(' ').map(x => x[0]).join('').slice(0, 2).toUpperCase();
+const LOGO = '<svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><rect width="48" height="48" rx="12" fill="#0E5E6F"/><path d="M24 8.5c-6.7 0-12.1 5.3-12.1 11.9 0 8.7 12.1 18.6 12.1 18.6s12.1-9.9 12.1-18.6C36.1 13.8 30.7 8.5 24 8.5z" fill="#fff"/><rect x="21.7" y="14.3" width="4.6" height="12.4" rx="1.2" fill="#15936B"/><rect x="17.8" y="18.2" width="12.4" height="4.6" rx="1.2" fill="#15936B"/></svg>';
+
+const APP = new URLSearchParams(location.search).get('app');  // 'patient' | 'rider' inside the Android apps
+const STORE = APP ? localStorage : sessionStorage;
+if (APP) document.documentElement.classList.add('in-app');
+const S = {
+  token: STORE.getItem('ggn_token'),
+  user: JSON.parse(STORE.getItem('ggn_user') || 'null'),
+  cfg: null, timers: [], maps: {}, layers: {}, fitted: {}, keys: {}, W: null, qr: null, gpsWatch: null,
+};
+const HOME = { patient: '#/p', rider: '#/r', lab: '#/lab', admin: '#/admin', distributor: '#/dist' };
+const BRAND = () => (S.cfg && S.cfg.brand) || { name: 'Swansetu', city: 'Gurugram' };
+
+function setSession(tok, user) {
+  S.token = tok; S.user = user;
+  STORE.setItem('ggn_token', tok); STORE.setItem('ggn_user', JSON.stringify(user));
+}
+function logout() {
+  if (S.token) fetch('/api/auth/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + S.token } }).catch(() => {});
+  stopGps();
+  STORE.removeItem('ggn_token'); STORE.removeItem('ggn_user'); S.token = null; S.user = null;
+  if (location.hash === '#/' || !location.hash) route(); else location.hash = '#/';
+}
+
+async function api(method, path, body, form) {
+  const opt = { method, headers: {} };
+  if (S.token) opt.headers.Authorization = 'Bearer ' + S.token;
+  if (form) opt.body = form;
+  else if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
+  let r;
+  try { r = await fetch(path, opt); } catch (e) { throw new Error('No internet connection. Please check and try again.'); }
+  let data = null;
+  try { data = await r.json(); } catch (e) { /* not json */ }
+  if (r.status === 401 && S.token) { toast('Please log in again', 'err'); logout(); }
+  if (!r.ok) throw new Error((data && data.error) || ('Something went wrong (' + r.status + ')'));
+  return data;
+}
+function toast(msg, kind = 'ok') {
+  const d = document.createElement('div');
+  d.className = 'toast ' + kind; d.setAttribute('role', 'status'); d.textContent = msg;
+  $('#toast').appendChild(d); setTimeout(() => d.remove(), 4200);
+}
+async function act(fn, okMsg) {
+  try { const r = await fn(); if (okMsg) toast(okMsg); return r || true; }
+  catch (e) { toast(e.message, 'err'); return null; }
+}
+function modal(html, opts = {}) {
+  const m = $('#modal');
+  m.innerHTML = `<div class="mbg"><div class="mbox ${opts.wide ? 'wide' : ''}" role="dialog" aria-modal="true">${html}</div></div>`;
+  m.classList.add('on');
+  $('.mbg', m).addEventListener('click', e => { if (e.target.classList.contains('mbg') && !opts.sticky) closeModal(); });
+  const f = $('input,select,textarea', m); if (f && !opts.nofocus) setTimeout(() => f.focus(), 50);
+  return $('.mbox', m);
+}
+function closeModal() {
+  if (S.qr) { try { S.qr.stop().catch(() => {}); } catch (e) { /* ignore */ } S.qr = null; }
+  ['mmap', 'pickmap'].forEach(k => { if (S.maps[k]) { S.maps[k].remove(); delete S.maps[k]; delete S.layers[k]; delete S.fitted[k]; } });
+  const m = $('#modal'); m.classList.remove('on'); m.innerHTML = '';
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#modal').classList.contains('on')) closeModal(); });
+function every(ms, fn) { fn(); S.timers.push(setInterval(() => { if (!document.hidden) fn(); }, ms)); }
+function clearPage() {
+  S.timers.forEach(clearInterval); S.timers = [];
+  Object.values(S.maps).forEach(m => { try { m.remove(); } catch (e) { /* ignore */ } });
+  S.maps = {}; S.layers = {}; S.fitted = {}; S.keys = {};
+  closeModal();
+}
+const confirmBox = (title, text, yes, cls = 'red') => new Promise(res => {
+  modal(`<h3>${esc(title)}</h3><p class="small muted">${esc(text)}</p><div class="row mt"><button class="btn ghost" id="cbno">Go back</button><button class="btn ${cls}" id="cbyes">${esc(yes)}</button></div>`, { nofocus: true });
+  $('#cbno').onclick = () => { closeModal(); res(false); };
+  $('#cbyes').onclick = () => { closeModal(); res(true); };
+});
+function promptBox(title, label, opts = {}) {
+  return new Promise(res => {
+    const sel = opts.options ? `<select class="in" id="pbv">${opts.options.map(o => `<option>${esc(o)}</option>`).join('')}</select>` : `<input class="in" id="pbv" value="${esc(opts.value || '')}" placeholder="${esc(opts.placeholder || '')}">`;
+    modal(`<h3>${esc(title)}</h3>${opts.text ? `<p class="small muted">${esc(opts.text)}</p>` : ''}<label class="f" for="pbv">${esc(label)}</label>${sel}
+      <div class="row mt"><button class="btn ghost" id="pbno">Go back</button><button class="btn ${opts.cls || ''}" id="pbyes">${esc(opts.yes || 'Save')}</button></div>`);
+    $('#pbno').onclick = () => { closeModal(); res(null); };
+    $('#pbyes').onclick = () => { const v = $('#pbv').value; closeModal(); res(v); };
+  });
+}
+async function shareLink(path, title) {
+  const url = location.origin + path;
+  try { if (navigator.share) { await navigator.share({ title, url }); return; } } catch (e) { return; }
+  try { await navigator.clipboard.writeText(url); toast('Link copied'); } catch (e) { prompt('Copy this link', url); }
+}
+
+/* ------------------------------------------------------------ statuses */
+const ST = {
+  PAYMENT_PENDING: ['Payment pending', 'amber'], BOOKED: ['Finding a rider', 'teal'], OFFERED: ['Offered to rider', 'teal'],
+  ASSIGNED: ['Collector assigned', 'teal'], CONFIRMING: ['Confirming availability', 'amber'], CONFIRMED: ['Confirmed', 'teal'],
+  UNREACHABLE: ['Patient not reachable', 'red'], EN_ROUTE: ['On the way', 'teal'], ARRIVED: ['Arrived', 'teal'],
+  COLLECTED: ['Sample collected', 'green'], TO_LAB: ['On the way to lab', 'green'], DELIVERED: ['Delivered to lab', 'green'],
+  REPORT_READY: ['Report ready', 'green'], CANCELLED: ['Cancelled', 'grey'], SAMPLE_REJECTED: ['Sample rejected by lab', 'red'],
+  RECOLLECT_PENDING: ['Re-collection: choose a time', 'amber'],
+};
+const ST_T = { ...ST, ASSIGNED: ['Rider assigned', 'teal'], EN_ROUTE: ['Going to pickup', 'teal'], ARRIVED: ['At pickup', 'teal'], COLLECTED: ['Picked up', 'green'] };
+const ST_D = { ...ST_T, OUT_FOR_DELIVERY: ['Out for delivery', 'green'], AT_DROP: ['At delivery address', 'green'], DELIVERED: ['Delivered', 'green'],
+  FAILED: ['Attempt failed', 'red'], RETURNING: ['Returning to warehouse', 'amber'], RETURNED: ['Returned', 'grey'] };
+const PAY = {
+  paid: ['Paid', 'green'], pending: ['Payment pending', 'amber'], verifying: ['UPI awaiting bank match', 'amber'],
+  cash_due: ['Cash on collection', 'grey'], cash_collected: ['Cash collected', 'green'], billed: ['Billed', 'grey'],
+  refunded: ['Refunded', 'grey'], free: ['Free', 'green'],
+};
+const stMap = type => type === 'delivery' ? ST_D : type === 'transport' ? ST_T : ST;
+const pill = (s, type) => { const [l, c] = stMap(type)[s] || [s, 'grey']; return `<span class="pill ${c}">${esc(l)}</span>`; };
+const payPill = s => { const [l, c] = PAY[s] || [s || '—', 'grey']; return `<span class="pill ${c}">${esc(l)}</span>`; };
+const PAY_M = { online: 'Online payment', upi_qr: 'UPI QR', cash: 'Cash on collection', lab_billing: 'Lab billing', free: 'Free re-collection', cod: 'Cash on delivery', credit: 'Credit' };
+const testsText = b => (b.tests || []).map(t => t.name).join(', ');
+const itemsText = b => (b.items || []).map(i => `${i.name} × ${i.qty}`).join(', ');
+const slaText = b => b.sla_left_min == null ? '' : (b.sla_left_min >= 0 ? `${b.sla_left_min} min left` : `${-b.sla_left_min} min late`);
+const ACT_ALL = ['PAYMENT_PENDING', 'BOOKED', 'OFFERED', 'ASSIGNED', 'CONFIRMING', 'CONFIRMED', 'UNREACHABLE', 'EN_ROUTE', 'ARRIVED', 'COLLECTED', 'TO_LAB', 'OUT_FOR_DELIVERY', 'AT_DROP', 'FAILED', 'RETURNING'];
+const typeLabel = b => b.type === 'home' ? 'Home collection' : b.type === 'transport' ? 'Clinic pickup' : (b.subtype === 'return' ? 'Return pickup' : 'Medicine delivery');
+
+/* ------------------------------------------------------------ maps */
+const GGN = [28.452, 77.062];
+function mkMap(id, center = GGN, zoom = 12) {
+  const el = document.getElementById(id);
+  if (!el) return null;
+  if (S.maps[id]) return S.maps[id];
+  if (!window.L) { el.innerHTML = '<div class="map-off">Map could not load. Check the internet connection.</div>'; return null; }
+  const m = L.map(el, { zoomControl: true, attributionControl: true, zoomSnap: 0.25 }).setView(center, zoom);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap contributors' }).addTo(m);
+  S.maps[id] = m; S.layers[id] = L.layerGroup().addTo(m);
+  return m;
+}
+const dotIcon = (color, label = '', ring) => L.divIcon({ className: '', html: `<div class="mk${ring ? ' ring' : ''}" style="background:${color}">${esc(label)}</div>`, iconSize: [24, 24], iconAnchor: [12, 12] });
+const pinIcon = (color, txt = '') => L.divIcon({ className: '', html: `<div class="pin" style="--c:${color}"><span>${esc(txt)}</span></div>`, iconSize: [30, 40], iconAnchor: [15, 36] });
+function drawMap(id, items, line, opts = {}) {
+  const m = S.maps[id]; const g = S.layers[id];
+  if (!m || !g) return;
+  g.clearLayers();
+  const pts = [];
+  (opts.zones || []).forEach(z => {
+    const poly = L.polygon(z.corners, { color: z.color || '#0E5E6F', weight: z.weight || 1, fillOpacity: z.fill ?? 0.08, opacity: z.opacity ?? 0.6, dashArray: z.dash || null });
+    if (z.tip) poly.bindTooltip(z.tip, { sticky: true });
+    if (z.onclick) poly.on('click', z.onclick);
+    poly.addTo(g);
+  });
+  items.forEach(it => {
+    if (it.lat == null) return;
+    const mk = L.marker([it.lat, it.lng], { icon: it.pin ? pinIcon(it.color, it.label) : dotIcon(it.color, it.label, it.ring), zIndexOffset: it.z || 0 });
+    if (it.tip) mk.bindTooltip(it.tip);
+    mk.addTo(g); pts.push([it.lat, it.lng]);
+  });
+  if (line && line.length === 2 && line[0] && line[1] && line[1][0] != null) L.polyline(line, { color: '#0E5E6F', weight: 4, dashArray: '8 8', opacity: .8 }).addTo(g);
+  if (!S.fitted[id] && (pts.length || opts.fitZones)) {
+    if (opts.fitZones && opts.zones && opts.zones.length) m.fitBounds(opts.zones.flatMap(z => z.corners), { padding: [10, 10] });
+    else if (pts.length === 1) m.setView(pts[0], 15); else m.fitBounds(pts, { padding: [36, 36], maxZoom: 16 });
+    S.fitted[id] = true;
+  }
+}
+function zoneShapes(cfgZones, opts = {}) {
+  return (cfgZones || []).map(z => ({ corners: z.corners, color: z.active ? (z.color || '#0E5E6F') : '#9AA5AE', fill: z.active ? (opts.fill ?? 0.07) : 0.02, weight: 1, opacity: z.active ? 0.55 : 0.4, dash: z.active ? null : '4 4',
+    tip: opts.tips === false ? null : `${z.id} · ${z.name}${z.territory_id ? ' · ' + z.territory_id : ''}${z.active ? '' : ' (off)'}` }));
+}
+function hav(a, b, c, d) { const r = 6371, p = Math.PI / 180; const x = Math.sin((c - a) * p / 2) ** 2 + Math.cos(a * p) * Math.cos(c * p) * Math.sin((d - b) * p / 2) ** 2; return 2 * r * Math.asin(Math.sqrt(x)); }
+
+/* location picker used by addresses, recipients, labs, pickup points */
+function pickLocation(boxId, start, onPick) {
+  const m = mkMap(boxId, start || GGN, start ? 16 : 12);
+  if (!m) return;
+  let mk = null;
+  drawMap(boxId, [], null, { zones: zoneShapes(S.cfg ? S.cfg.zones : [], { tips: false, fill: 0.04 }) });
+  S.fitted[boxId] = true;
+  const place = (lat, lng) => {
+    if (mk) mk.setLatLng([lat, lng]); else mk = L.marker([lat, lng], { icon: pinIcon('#15936B', '⌂'), draggable: true }).addTo(m);
+    mk.off('dragend'); mk.on('dragend', e => { const p = e.target.getLatLng(); onPick(p.lat, p.lng); });
+    onPick(lat, lng);
+  };
+  m.on('click', e => place(e.latlng.lat, e.latlng.lng));
+  if (start) place(start[0], start[1]);
+  return { place, map: m };
+}
+
+/* ------------------------------------------------------------ live GPS (rider phones) */
+function startGps() {
+  if (S.gpsWatch != null || !navigator.geolocation) return;
+  let last = 0;
+  S.gpsWatch = navigator.geolocation.watchPosition(p => {
+    if (Date.now() - last < 10000) return;
+    last = Date.now();
+    api('POST', '/api/rider/location', { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy }).catch(() => {});
+  }, () => toast('Location is off. Turn on GPS so the team can see you on the map.', 'err'), { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 });
+}
+function stopGps() { if (S.gpsWatch != null && navigator.geolocation) navigator.geolocation.clearWatch(S.gpsWatch); S.gpsWatch = null; }
+
+/* ------------------------------------------------------------ notifications */
+async function openInbox() {
+  const d = await act(() => api('GET', '/api/notifications'));
+  if (!d) return;
+  modal(`<div class="row"><h3>Notifications</h3><button class="btn sm plain" onclick="closeModal()">Close</button></div>
+    <div class="inbox">${d.items.length ? d.items.map(n => `<a class="ibx ${n.read ? '' : 'new'}" href="${esc(n.link || '#')}" onclick="closeModal()"><b>${esc(n.title)}</b><span>${esc(n.body)}</span><small>${fmtDT(n.ts)}</small></a>`).join('') : '<div class="small muted pb">Nothing yet. Updates about your bookings and jobs appear here.</div>'}</div>`);
+  if (d.unread) api('POST', '/api/notifications/read').catch(() => {});
+  $$('.bell b').forEach(b => b.remove());
+}
+const bell = n => `<button class="icon-btn bell" title="Notifications" aria-label="Notifications" onclick="openInbox()">🔔${n ? `<b>${n > 9 ? '9+' : n}</b>` : ''}</button>`;
+
+/* ------------------------------------------------------------ shells */
+function sideGuide(role) {
+  const tips = {
+    patient: ['Book for yourself or Sunita (mother) at Home, Sector 45 (zone Z16, territory T4).', 'Try adding an address in Manesar to see the “not covered” check.',
+      'Pick a slot: each one shows seats left for the territory rider.', 'Try coupon HEALTH10. Pay online, by UPI QR + UTR, or cash.',
+      'Open the rider app (Deepak, T4) in another tab to accept the job and watch him move on the map.'],
+    rider: ['Offers come from your own territory first, then neighbours. Accept before the timer ends.',
+      'Confirm the patient by masked call, then start the trip. The map moves in fast-forward.',
+      '“Arrived” unlocks only within 150 m.', 'Ask for the patient’s code, scan or type the box ID (try BX-2210) and the tube count.',
+      'Medicine deliveries: pick up at the warehouse, then deliver with the receiver’s OTP.'],
+  };
+  const links = [['Patient · Ankit', '9810000001'], ['Rider · Deepak (T4)', '9810000014'], ['Rider · Amit (on a trip)', '9810000011'], ['Rider · Ravi (delivery)', '9810000018'],
+    ['Lab · Partner Lab A', '9810000101'], ['Admin', '9810000999'], ['Distributor', '9810000201']];
+  return `<div class="side-card"><h4>How to demo</h4><ol>${(tips[role] || []).map(t => `<li>${esc(t)}</li>`).join('')}</ol></div>
+  <div class="side-card"><h4>Open another role in a new tab</h4>${links.map(([l, p]) => `<div><a href="#/go/${p}" target="_blank" rel="opener">${esc(l)} ↗</a></div>`).join('')}
+  <p class="tiny muted mt">Each tab keeps its own login, so you can run every role side by side.</p></div>
+  <div class="side-card tiny muted">Demo data only. Payments, calls and SMS are simulated until the keys are added on the server.</div>`;
+}
+function mobileShell(title, sub, body, opts = {}) {
+  return `<div class="m-wrap"><div class="m-shell">
+    <header class="m-top"><div class="row"><div class="brand-s">${LOGO}<div><div class="t">${esc(title)}</div><div class="s">${esc(sub || '')}</div></div></div>
+    <div class="row gap">${opts.right || ''}${opts.noBell ? '' : bell(opts.unread || 0)}<button class="icon-btn" title="Account" onclick="${opts.role === 'patient' ? 'profileModal()' : 'logout()'}">${opts.role === 'patient' ? 'Account' : 'Log out'}</button></div></div>${opts.extra || ''}</header>
+    <main class="m-body">${body}</main>${opts.nav || ''}</div>
+    ${S.cfg && S.cfg.demo && !APP ? `<aside class="m-side">${sideGuide(opts.role)}</aside>` : ''}</div>`;
+}
+function deskShell(base, title, tabs, active, body) {
+  return `<div class="d-wrap"><aside class="d-side"><div class="d-brand">${LOGO}<div><b>${esc(BRAND().name)}</b><span>${esc(title)}</span></div></div>
+    <nav>${tabs.map(([k, l]) => `<a href="#/${base}${k ? '/' + k : ''}" class="${k === active ? 'on' : ''}">${esc(l)}</a>`).join('')}</nav>
+    <div class="d-user"><div><b>${esc(S.user.name)}</b>${S.user.staff_role ? `<div class="tiny">${esc({ super: 'Super Admin', ops: 'Operations', finance: 'Finance' }[S.user.staff_role] || '')}</div>` : ''}</div>
+    <div class="row gap start">${bell(0)}<button class="btn sm ghost" onclick="logout()">Log out</button></div>${S.cfg && S.cfg.demo ? '<a href="#/">Demo home</a>' : ''}</div></aside>
+    <main class="d-main" id="dmain">${body}</main></div>`;
+}
+function refreshBell() {
+  api('GET', '/api/notifications').then(d => { $$('.bell').forEach(b => { const x = $('b', b); if (x) x.remove(); if (d.unread) b.insertAdjacentHTML('beforeend', `<b>${d.unread > 9 ? '9+' : d.unread}</b>`); }); }).catch(() => {});
+}
+
+/* ------------------------------------------------------------ router */
+const routes = [  // functions are looked up when the route runs, so every module can load first
+  [/^#?\/?$/, () => landing()], [/^#\/go\/(\d+)$/, p => goLogin(p)], [/^#\/join$/, () => joinRider()],
+  [/^#\/p(?:#reports)?$/, () => patientHome(), 'patient'], [/^#\/p\/book$/, () => bookWizard(), 'patient'], [/^#\/p\/b\/(\d+)$/, id => patientBooking(id), 'patient'],
+  [/^#\/r$/, () => riderHome(), 'rider'], [/^#\/r\/earnings$/, () => riderEarnings(), 'rider'], [/^#\/r\/j\/(\d+)$/, id => riderJob(id), 'rider'],
+  [/^#\/lab(?:\/(\w+))?$/, t => labPage(t), 'lab'], [/^#\/admin(?:\/(\w+))?$/, t => adminPage(t), 'admin'], [/^#\/dist(?:\/(\w+))?$/, t => distPage(t), 'distributor'],
+];
+async function route() {
+  clearPage();
+  const h = location.hash || '#/';
+  if (!S.cfg) S.cfg = await api('GET', '/api/config').catch(() => null);
+  if (S.cfg) document.title = `${S.cfg.brand.name} · ${S.cfg.brand.city}`;
+  for (const [re, fn, role] of routes) {
+    const m = h.match(re);
+    if (!m) continue;
+    if (APP && S.user && S.user.role !== APP) { logout(); return; }
+    if (role && (!S.user || S.user.role !== role)) { location.hash = S.user ? HOME[S.user.role] : '#/'; return; }
+    window.scrollTo(0, 0);
+    if (S.user && S.user.role === 'rider' && S.gpsWanted) startGps();
+    return fn(...m.slice(1));
+  }
+  location.hash = '#/';
+}
+window.addEventListener('hashchange', route);
+
+/* ------------------------------------------------------------ landing & login */
+async function landing() {
+  if (APP) return appLogin();
+  const B = BRAND();
+  if (!S.cfg || !S.cfg.demo) return prodLogin();
+  const acc = await api('GET', '/api/demo/accounts').catch(() => []);
+  const by = p => acc.find(a => a.phone === p);
+  const card = (p, tag, desc) => {
+    const u = by(p); if (!u) return '';
+    return `<div class="rcard"><div class="rtag">${esc(tag)}</div><h3>${esc(u.name)}</h3><p>${esc(desc)}</p>
+      <div class="row gap start"><button class="btn" onclick="demoLogin('${u.phone}')">Open</button>
+      <a class="small" href="#/go/${u.phone}" target="_blank" rel="opener">New tab ↗</a></div></div>`;
+  };
+  const cont = S.user ? `<div class="note mt">You are logged in as <b>${esc(S.user.name)}</b>. <a href="${HOME[S.user.role]}">Continue</a></div>` : '';
+  const terr = (S.cfg.territories || []);
+  $('#app').innerHTML = `<div class="land">
+   <div class="hero"><div class="hero-logo">${LOGO}<div><div class="wm">${esc(B.name)}</div><div class="k">${esc(B.tagline)}</div></div></div>
+     <h1>Home sample collection, lab logistics and medicine delivery on one network</h1>
+     <p>Patients book a home visit; the territory rider collects with a verified chain of custody and hands the box to the lab. Distributors use the same riders for medicine deliveries. Operations watches it all live.</p>
+     <div class="hero-stats"><div><b>${terr.length}</b><span>territories, one rider each</span></div><div><b>${(S.cfg.zones || []).length}</b><span>hexagon zones over ${esc(B.city)}</span></div><div><b>5</b><span>apps and panels on one system</span></div></div></div>
+   ${cont}
+   <h2 class="mt2">Open a role</h2>
+   <div class="rgrid">
+     ${card('9810000001', 'Patient app', 'Book home collection for yourself or family with tests or packages, coupon, pay, track the collector live, get reports.')}
+     ${card('9810000014', 'Rider app · territory T4', 'Collector for Sector 45 and Sohna Road. Gets offers from his own territory first. Accept, confirm, collect, hand over.')}
+     ${card('9810000011', 'Rider app · on a trip', 'East territory collector already riding to a patient in DLF Phase 4. Mark arrival within 150 m.')}
+     ${card('9810000018', 'Rider app · medicine delivery', 'Logistics rider carrying a cold-chain order to a pharmacy. Deliver with OTP, name and photo.')}
+     ${card('9810000101', 'Lab panel', 'Partner Lab A: receive with QR, OTP and count, upload reports, reject a sample for free re-collection, settlements.')}
+     ${card('9810000999', 'Super Admin', 'Live map with territories, alerts, zones and the 5 → 27 rider plan, bookings, riders, finance, analytics.')}
+     ${card('9810000201', 'Distributor', 'Create medicine orders, cold chain and COD, CSV import, recipients, live tracking, proof of delivery, COD statement.')}
+     ${card('9810000016', 'Rider app · clinic pickup', 'Logistics rider with packed samples to bring from Clinic B to Partner Lab A.')}
+   </div>
+   <h2 class="mt2">How a home collection flows</h2>
+   <ol class="flow">
+     <li><b>Patient books</b><span>Map-pinned address decides the zone and territory; slots show seats left.</span></li>
+     <li><b>Territory rider first</b><span>If busy or no reply in time, neighbouring territories get it, nearest first.</span></li>
+     <li><b>Verified collection</b><span>Arrival within 150 m, patient’s code, box QR, tube count, photo.</span></li>
+     <li><b>Lab receipt</b><span>Box QR, rider’s OTP and count match; report uploaded to the patient.</span></li>
+     <li><b>Admin in control</b><span>Live alerts, reassignment, payments, payouts and settlements.</span></li>
+   </ol>
+   <div class="grid2 mt2"><div class="card"><h3>Log in with a mobile number</h3>
+     <div id="otpbox"><label class="f" for="ph">Mobile number</label><input class="in" id="ph" inputmode="numeric" maxlength="10" placeholder="10-digit mobile number" autocomplete="tel">
+     <button class="btn block mt" onclick="reqOtp()">Get OTP</button></div>
+     <p class="tiny muted mt">New numbers are registered as patients. In the demo the OTP is shown on screen instead of SMS.</p></div>
+     <div class="card"><h3>Join as a rider</h3><p class="small muted">Trained phlebotomists and bike riders in ${esc(B.city)} can apply with their documents. The operations team verifies and activates the account.</p><a class="btn ghost" href="#/join">Apply now</a></div></div>
+   <div class="foot">${esc(B.name)} · built by Pytech Digital Private Limited · demo data only; payments, calls and messages are simulated.</div></div>`;
+}
+function prodLogin() {
+  const B = BRAND();
+  $('#app').innerHTML = `<div class="m-wrap"><div class="m-shell" style="background:#fff"><div class="app-hero">${LOGO}<h1>${esc(B.name)}</h1><p>${esc(B.tagline)}</p></div>
+    <div class="m-body"><div id="otpbox"><label class="f" for="ph">Mobile number</label><input class="in" id="ph" inputmode="numeric" maxlength="10" placeholder="10-digit mobile number" autocomplete="tel">
+    <button class="btn block mt" onclick="reqOtp()">Get OTP</button></div>
+    <p class="tiny muted mt">Patients, riders, labs, distributors and staff all log in with their registered mobile number.</p>
+    <a class="btn plain block mt" href="#/join">Join as a rider</a></div></div></div>`;
+}
+async function appLogin() {
+  if (S.user && S.user.role === APP) { location.hash = HOME[APP]; return; }
+  const rider = APP === 'rider', B = BRAND();
+  const acc = S.cfg && S.cfg.demo ? await api('GET', '/api/demo/accounts').catch(() => []) : [];
+  const demos = rider ? acc.filter(a => a.role === 'rider') : acc.filter(a => a.role === 'patient');
+  $('#app').innerHTML = `<div class="m-wrap"><div class="m-shell" style="background:#fff">
+    <div class="app-hero ${rider ? 'rider' : ''}">${LOGO}<h1>${esc(B.name)}${rider ? ' Rider' : ''}</h1>
+      <p>${rider ? 'Jobs, pickups, deliveries and handovers for the field team.' : 'Home sample collection in ' + esc(B.city) + ', booked in a minute.'}</p></div>
+    <div class="m-body">
+      <div id="otpbox"><label class="f" for="ph">Mobile number</label><input class="in" id="ph" inputmode="numeric" maxlength="10" placeholder="10-digit mobile number" autocomplete="tel">
+      <button class="btn block mt ${rider ? 'green' : ''}" onclick="reqOtp()">Get OTP</button></div>
+      ${rider ? '<a class="btn plain block mt" href="#/join">New here? Apply to join</a>' : ''}
+      ${demos.length ? '<div class="sec">Demo accounts</div>' + demos.map(u => `<button class="card bcard acc" onclick="demoLogin('${u.phone}')"><div class="row"><div><b>${esc(u.name)}</b><div class="small muted">${esc(rider ? (u.title || 'Rider') + (u.territory_id ? ' · ' + u.territory_id : '') : 'Patient')} · ${esc(u.phone)}</div></div><span class="pill teal">Use</span></div></button>`).join('') : ''}
+    </div></div></div>`;
+}
+async function demoLogin(phone) {
+  const acc = await api('GET', '/api/demo/accounts').catch(() => []);
+  const u = acc.find(a => a.phone === String(phone));
+  if (!u) { toast('Demo account not found', 'err'); return; }
+  const r = await act(() => api('POST', '/api/auth/demo-login', { user_id: u.id }));
+  if (!r) return;
+  setSession(r.token, r.user); location.hash = HOME[r.user.role];
+}
+function goLogin(phone) { demoLogin(phone); }
+async function reqOtp() {
+  const phone = $('#ph').value.trim();
+  const r = await act(() => api('POST', '/api/auth/request-otp', { phone }));
+  if (!r) return;
+  $('#otpbox').innerHTML = `${r.demo_otp ? `<div class="demo-help">Demo OTP for ${esc(r.phone)}: <b>${esc(r.demo_otp)}</b> (sent by SMS in the live app)</div>` : `<div class="note small">OTP sent to ${esc(r.phone)} by SMS.</div>`}
+    ${r.registered ? '' : '<label class="f" for="nm">Your name</label><input class="in" id="nm" placeholder="Full name" autocomplete="name">'}
+    <label class="f" for="otp">Enter OTP</label><input class="in big" id="otp" inputmode="numeric" maxlength="6" autocomplete="one-time-code">
+    <button class="btn block mt" onclick="verifyOtp('${esc(r.phone)}')">Verify and continue</button>
+    <button class="btn plain block" onclick="route()">Use another number</button>`;
+  $('#otp').focus();
+}
+async function verifyOtp(phone) {
+  const nm = $('#nm');
+  if (nm && !nm.value.trim()) return toast('Enter your name', 'err');
+  const r = await act(() => api('POST', '/api/auth/verify-otp', { phone, otp: $('#otp').value, name: nm ? nm.value : '' }));
+  if (!r) return;
+  if (APP && r.user.role !== APP) { toast(APP === 'rider' ? 'This number is not registered as a rider' : 'Please use the rider app for this number', 'err'); return; }
+  setSession(r.token, r.user); location.hash = HOME[r.user.role];
+}
+
+/* public rider application */
+function joinRider() {
+  const B = BRAND();
+  $('#app').innerHTML = `<div class="m-wrap"><div class="m-shell" style="background:#fff"><div class="app-hero rider">${LOGO}<h1>Ride with ${esc(B.name)}</h1><p>Steady work in your own area of ${esc(B.city)}, paid per km and per job, every week.</p></div>
+    <div class="m-body"><form id="jf" onsubmit="event.preventDefault();sendApplication()">
+      <label class="f" for="jn">Full name</label><input class="in" id="jn" name="name" required autocomplete="name">
+      <label class="f" for="jp">Mobile number</label><input class="in" id="jp" name="phone" inputmode="numeric" maxlength="10" required>
+      <label class="f" for="js">I want to work as</label><select class="in" id="js" name="skill"><option value="collector">Trained sample collector (phlebotomist)</option><option value="transport">Bike rider for pickups and deliveries</option><option value="driver">Van driver</option></select>
+      <div class="row gap"><div class="grow"><label class="f" for="jv">Vehicle</label><select class="in" id="jv" name="vehicle"><option>Bike</option><option>Scooter</option><option>Van</option></select></div>
+      <div class="grow"><label class="f" for="jvn">Vehicle number</label><input class="in" id="jvn" name="vehicle_no" placeholder="HR26 AB 1234"></div></div>
+      <label class="f" for="ja">Area you live in</label><select class="in" id="ja" name="area">${(S.cfg ? S.cfg.areas : []).map(a => `<option>${esc(a.name)}</option>`).join('')}</select>
+      <label class="f" for="jdl">Driving licence (photo or PDF) *</label><input class="in" type="file" id="jdl" name="dl" accept="image/*,.pdf" required>
+      <label class="f" for="jad">Aadhaar</label><input class="in" type="file" id="jad" name="aadhaar" accept="image/*,.pdf">
+      <label class="f" for="jc">Training certificate or police verification</label><input class="in" type="file" id="jc" name="cert" accept="image/*,.pdf">
+      <button class="btn green block mt" type="submit">Send application</button></form>
+      <a class="btn plain block" href="#/">Back</a></div></div></div>`;
+}
+async function sendApplication() {
+  const fd = new FormData($('#jf'));
+  if (await act(() => api('POST', '/api/rider/apply', undefined, fd))) {
+    $('#jf').outerHTML = '<div class="card hl mt"><h3>Application received</h3><p class="small">Our operations team will call you within 2 working days to verify your documents and arrange a short training.</p></div>';
+  }
+}

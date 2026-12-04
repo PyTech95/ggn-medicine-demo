@@ -1,0 +1,357 @@
+'use strict';
+/* Patient app */
+
+function patientNav(on) {
+  const a = (h, i, l, k) => `<a href="${h}" class="${k === on ? 'on' : ''}"><span class="i" aria-hidden="true">${i}</span>${l}</a>`;
+  return `<nav class="m-nav">${a('#/p', '⌂', 'Home', 'home')}${a('#/p/book', '+', 'Book', 'book')}${a('#/p#reports', '▤', 'Reports', 'rep')}${APP || !(S.cfg && S.cfg.demo) ? '' : '<a href="#/"><span class="i">⇄</span>Demo</a>'}</nav>`;
+}
+function bookingCard(b) {
+  return `<a class="card bcard" href="#/p/b/${b.id}"><div class="row"><b>${esc(b.code)}</b>${pill(b.status)}</div>
+    <div class="small muted mt">${esc(b.patient_name)} · ${b.slot_date ? fmtDate(b.slot_date) + ', ' + esc(b.slot) : 'time not chosen yet'}</div>
+    <div class="small">${esc(testsText(b))}</div></a>`;
+}
+async function patientHome() {
+  $('#app').innerHTML = mobileShell(BRAND().name, 'Hi ' + S.user.name.split(' ')[0], '<div id="ph">Loading…</div>', { nav: patientNav(location.hash.includes('reports') ? 'rep' : 'home'), role: 'patient' });
+  every(6000, async () => {
+    const d = await api('GET', '/api/patient/home').catch(() => null);
+    if (!d || !$('#ph')) return;
+    S.home = d;
+    const bl = $('.bell'); if (bl) { const x = $('b', bl); if (x) x.remove(); if (d.unread) bl.insertAdjacentHTML('beforeend', `<b>${d.unread}</b>`); }
+    const recol = d.bookings.filter(b => b.status === 'RECOLLECT_PENDING');
+    const active = d.bookings.filter(b => !['DELIVERED', 'REPORT_READY', 'CANCELLED', 'SAMPLE_REJECTED', 'RECOLLECT_PENDING'].includes(b.status));
+    const reports = d.bookings.filter(b => b.status === 'REPORT_READY');
+    const past = d.bookings.filter(b => ['DELIVERED', 'CANCELLED', 'SAMPLE_REJECTED'].includes(b.status));
+    const covered = S.cfg ? S.cfg.zones.filter(z => z.active).length : '';
+    $('#ph').innerHTML = `
+      <div class="card hero-card"><h3>Home sample collection</h3>
+        <p class="small">A trained collector at your door, sample delivered to the lab with a sealed, tracked box. ${covered} zones across ${esc(BRAND().city)}.</p>
+        <a class="btn block light" href="#/p/book">Book now</a></div>
+      ${recol.map(b => `<div class="card warn mt"><h3>Free re-collection needed</h3><p class="small">${esc(b.lab ? b.lab.name : 'The lab')} could not test the sample for ${esc(b.patient_name)} (${esc(b.recollect_reason || '')}). Choose a time and we will collect again at no cost.</p><a class="btn amber block" href="#/p/b/${b.id}">Choose a time</a></div>`).join('')}
+      <div class="sec">Active bookings</div>${active.length ? active.map(bookingCard).join('') : '<div class="card small muted">No active bookings. Tap Book now to schedule a home visit.</div>'}
+      <div class="sec" id="reports">Reports</div>
+      ${reports.length ? reports.map(b => `<div class="card"><div class="row"><div><b>${esc(b.patient_name)}</b><div class="small muted">${esc(testsText(b))}</div><div class="tiny muted">${esc(b.lab ? b.lab.name : '')} · ${esc(b.code)} · ${fmtDay(b.report_at)}</div></div>
+        <a class="btn sm" href="${esc(b.report_url)}" target="_blank" rel="noopener">View</a></div></div>`).join('') : '<div class="card small muted">Reports appear here as soon as the lab uploads them.</div>'}
+      ${past.length ? '<div class="sec">Past bookings</div>' + past.slice(0, 8).map(bookingCard).join('') : ''}
+      <div class="sec">Family members</div>
+      <div class="card">${d.members.map(m => `<span class="chip">${esc(m.name)}<small>${esc(m.relation)}${m.age ? ', ' + m.age : ''}</small>${m.relation !== 'Self' ? `<button class="x" title="Remove" aria-label="Remove ${esc(m.name)}" onclick="delMember(${m.id})">×</button>` : ''}</span>`).join('')}
+        <button class="chip" onclick="addMemberModal()">+ Add member</button></div>
+      <div class="sec">Saved addresses</div>
+      ${d.addresses.map(a => `<div class="card"><div class="row"><div><b>${esc(a.label)}</b> · ${esc(a.sector)} ${a.serviceable.ok ? `<span class="pill teal">${esc(a.zone_id)}</span>` : '<span class="pill red">Not covered</span>'}<div class="small muted">${esc([a.house, a.floor, a.landmark].filter(Boolean).join(', '))}</div></div>
+        <button class="btn sm plain" onclick="delAddress(${a.id})">Remove</button></div></div>`).join('')}
+      <button class="btn ghost block mt" onclick="addAddressModal()">+ Add address</button>
+      <div class="tiny muted center mt2">${esc(BRAND().company || '')} · Help: ${esc(BRAND().support_phone || '')}</div>`;
+    if (location.hash.endsWith('#reports') && !S.keys.scrolled) { S.keys.scrolled = 1; const r = $('#reports'); if (r) r.scrollIntoView(); }
+  });
+}
+async function delMember(id) { if (await confirmBox('Remove family member?', 'Past bookings stay as they are.', 'Remove')) await act(() => api('DELETE', '/api/patient/members/' + id), 'Removed'); }
+async function delAddress(id) { if (await confirmBox('Remove this address?', 'Past bookings keep their address.', 'Remove')) await act(() => api('DELETE', '/api/patient/addresses/' + id), 'Removed'); }
+function profileModal() {
+  modal(`<h3>Your account</h3><label class="f" for="pn">Name</label><input class="in" id="pn" value="${esc(S.user.name)}">
+    <label class="f" for="pe">Email for receipts (optional)</label><input class="in" id="pe" type="email" value="${esc(S.user.email || '')}">
+    <div class="small muted mt">Mobile: ${esc(S.user.phone)}</div>
+    <div class="row mt"><button class="btn ghost" onclick="logout()">Log out</button><button class="btn" id="psave">Save</button></div>`);
+  $('#psave').onclick = async () => { const u = await act(() => api('POST', '/api/me', { name: $('#pn').value, email: $('#pe').value }), 'Saved'); if (u) { setSession(S.token, u); closeModal(); } };
+}
+function addMemberModal(after) {
+  modal(`<h3>Add family member</h3>
+    <label class="f" for="mn">Name</label><input class="in" id="mn" placeholder="Full name">
+    <div class="row gap"><div class="grow"><label class="f" for="mr">Relation</label><select class="in" id="mr"><option>Mother</option><option>Father</option><option>Spouse</option><option>Son</option><option>Daughter</option><option>Grandparent</option><option>Other</option></select></div>
+    <div><label class="f" for="ma">Age</label><input class="in" id="ma" inputmode="numeric" maxlength="3" style="width:90px"></div>
+    <div><label class="f" for="mg">Gender</label><select class="in" id="mg"><option value="">—</option><option value="F">Female</option><option value="M">Male</option><option value="O">Other</option></select></div></div>
+    <div class="row mt"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn" id="msave">Save</button></div>`);
+  $('#msave').onclick = async () => {
+    const r = await act(() => api('POST', '/api/patient/members', { name: $('#mn').value, relation: $('#mr').value, age: parseInt($('#ma').value) || null, gender: $('#mg').value }), 'Family member added');
+    if (r) { closeModal(); if (after) after(r); else route(); }
+  };
+}
+function addAddressModal(after) {
+  const areas = (S.cfg ? S.cfg.areas : []);
+  modal(`<h3>Add pickup address</h3>
+    <p class="small muted">Tap the map to drop a pin at the door (you can drag it). The collector goes to this pin, not to your phone’s location.</p>
+    <div class="row gap"><select class="in" id="asec" aria-label="Jump to an area"><option value="">Jump to an area…</option>${areas.map(s => `<option value="${s.lat},${s.lng}">${esc(s.name)}</option>`).join('')}</select>
+      <button class="btn sm ghost nowrap" id="aloc">Use my location</button></div>
+    <div id="mmap" class="map mt" style="height:240px"></div>
+    <div id="asv" class="mt small muted">No pin yet.</div>
+    <div class="row gap"><div class="grow"><label class="f" for="ah">House / flat no. *</label><input class="in" id="ah" placeholder="e.g. House 21, Tower B"></div>
+      <div class="grow"><label class="f" for="af">Floor</label><input class="in" id="af" placeholder="e.g. 1st floor"></div></div>
+    <label class="f" for="al">Landmark</label><input class="in" id="al" placeholder="e.g. Near park gate">
+    <label class="f">Save as</label><div id="alb"><span class="chip on" data-v="Home">Home</span><span class="chip" data-v="Parents">Parents</span><span class="chip" data-v="Work">Work</span><span class="chip" data-v="Other">Other</span></div>
+    <div class="row mt"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn" id="asave">Save address</button></div>`, { wide: true, nofocus: true });
+  let pin = null, label = 'Home', picker = null;
+  $('#alb').onclick = e => { const c = e.target.closest('.chip'); if (!c) return; label = c.dataset.v; $$('#alb .chip').forEach(x => x.classList.toggle('on', x === c)); };
+  setTimeout(() => {
+    picker = pickLocation('mmap', null, async (lat, lng) => {
+      pin = { lat, lng };
+      const sv = await api('GET', `/api/serviceable?lat=${lat}&lng=${lng}`).catch(() => null);
+      if (sv) $('#asv').innerHTML = sv.ok ? `<span class="pill green">Covered</span> ${esc(sv.message)} · ${esc(sv.territory || '')}` : `<span class="pill red">Not covered</span> ${esc(sv.message)}`;
+      pin.ok = sv && sv.ok;
+    });
+    if (!picker) return;
+    $('#asec').onchange = e => { if (!e.target.value) return; const [la, ln] = e.target.value.split(',').map(Number); picker.map.setView([la, ln], 16); picker.place(la + 0.0004, ln + 0.0003); };
+    $('#aloc').onclick = () => {
+      if (!navigator.geolocation) return toast('Location is not available on this device', 'err');
+      navigator.geolocation.getCurrentPosition(p => { picker.map.setView([p.coords.latitude, p.coords.longitude], 17); picker.place(p.coords.latitude, p.coords.longitude); },
+        () => toast('Location permission denied. Drop a pin on the map instead.', 'err'), { timeout: 8000 });
+    };
+  }, 60);
+  $('#asave').onclick = async () => {
+    if (!pin) return toast('Drop a pin on the map first', 'err');
+    if (!$('#ah').value.trim()) return toast('Enter the house or flat number', 'err');
+    const r = await act(() => api('POST', '/api/patient/addresses', { lat: pin.lat, lng: pin.lng, house: $('#ah').value, floor: $('#af').value, landmark: $('#al').value, label }), pin.ok ? 'Address saved' : 'Address saved, but this area is not covered yet');
+    if (r) { closeModal(); if (after) after(r); else route(); }
+  };
+}
+
+/* ---- booking wizard */
+function wizStep(n, title, body, canNext, nextLabel = 'Next') {
+  const bar = [1, 2, 3, 4, 5].map(i => `<div class="wb ${i <= n ? 'on' : ''}"></div>`).join('');
+  return `<div class="row gap mb wbar" aria-hidden="true">${bar}</div><div class="small muted">Step ${n} of 5</div><h2 class="wz-h">${esc(title)}</h2>
+    ${body}<div class="row mt2 wz-foot"><button class="btn ghost" onclick="wizBack()" ${n === 1 ? 'disabled' : ''}>Back</button>
+    <button class="btn green" onclick="wizNext()" ${canNext ? '' : 'disabled'}>${esc(nextLabel)}</button></div>`;
+}
+async function bookWizard() {
+  const home = await api('GET', '/api/patient/home').catch(() => null);
+  if (!home) return;
+  S.home = home;
+  const d0 = S.cfg.today;
+  S.W = S.W && S.W.uid === S.user.id ? S.W : { uid: S.user.id, step: 1, member_id: null, address_id: null, lab_id: null, tests: new Set(), tab: 'pkg', search: '', date: d0, slot: null, main: S.user.phone, alt: '', pay: 'online', coupon: '', disc: 0, rx: null };
+  S.W.step = 1;
+  $('#app').innerHTML = mobileShell('Book home collection', BRAND().name + ' · ' + BRAND().city, '<div id="wz"></div>', { nav: patientNav('book'), role: 'patient' });
+  renderWiz();
+}
+async function renderWiz() {
+  const W = S.W, h = S.home, el = $('#wz');
+  if (!el) return;
+  if (W.step === 1) {
+    el.innerHTML = wizStep(1, 'Who is this for?', `<div class="col">${h.members.map(m => `<label class="chk ${W.member_id === m.id ? 'on' : ''}"><input type="radio" name="mem" ${W.member_id === m.id ? 'checked' : ''} onchange="S.W.member_id=${m.id};renderWiz()">
+      <div><b>${esc(m.name)}</b><div class="small muted">${esc(m.relation)}${m.age ? ' · ' + m.age + ' yrs' : ''}</div></div></label>`).join('')}
+      <button class="btn ghost" onclick="addMemberModal(async m=>{S.home=await api('GET','/api/patient/home');S.W.member_id=m.id;renderWiz()})">+ Add family member</button></div>`, !!W.member_id);
+  } else if (W.step === 2) {
+    el.innerHTML = wizStep(2, 'Pickup address', `<div class="col">${h.addresses.map(a => { const sv = a.serviceable; return `<label class="chk ${W.address_id === a.id ? 'on' : ''}"><input type="radio" name="ad" ${W.address_id === a.id ? 'checked' : ''} onchange="S.W.address_id=${a.id};S.W.slot=null;renderWiz()">
+      <div class="grow"><div class="row"><b>${esc(a.label)} · ${esc(a.sector || '')}</b>${sv.ok ? '<span class="pill green">Covered</span>' : '<span class="pill red">Not covered</span>'}</div>
+      <div class="small muted">${esc([a.house, a.floor, a.landmark].filter(Boolean).join(', '))}</div>${sv.ok ? `<div class="tiny muted">Zone ${esc(sv.zone_id)} · ${esc(sv.territory || '')}</div>` : ''}</div></label>`; }).join('')}
+      <button class="btn ghost" onclick="addAddressModal(async a=>{S.home=await api('GET','/api/patient/home');S.W.address_id=a.id;renderWiz()})">+ Add new address with map pin</button>
+      <div class="note small">The collector comes to this confirmed address even if the person booking is somewhere else.</div></div>`,
+    !!(W.address_id && (h.addresses.find(a => a.id === W.address_id) || {}).serviceable?.ok));
+  } else if (W.step === 3) {
+    const addr = h.addresses.find(a => a.id === W.address_id);
+    const labs = S.cfg.labs.map(l => ({ ...l, d: addr ? hav(addr.lat, addr.lng, l.lat, l.lng) : 0 })).sort((a, b) => a.d - b.d);
+    if (!W.lab_id) W.lab_id = labs[0].id;
+    if (!W.testRows || W.testLab !== W.lab_id) { W.testRows = await api('GET', `/api/labs/${W.lab_id}/tests`).catch(() => []); W.testLab = W.lab_id; }
+    const all = W.testRows;
+    const sel = all.filter(t => W.tests.has(t.id));
+    const total = sel.reduce((s, t) => s + t.price, 0);
+    const list = all.filter(t => (W.tab === 'pkg' ? t.is_package : !t.is_package) && (!W.search || t.name.toLowerCase().includes(W.search.toLowerCase())));
+    el.innerHTML = wizStep(3, 'Lab and tests', `<label class="f">Partner lab (nearest first)</label><div>${labs.map(l => `<span class="chip ${W.lab_id === l.id ? 'on' : ''}" onclick="S.W.lab_id=${l.id};S.W.tests=new Set();renderWiz()">${esc(l.name)}<small>${esc(l.accreditation || '')} · ${l.d.toFixed(1)} km</small></span>`).join('')}</div>
+      <div class="tabs mt"><button class="${W.tab === 'pkg' ? 'on' : ''}" onclick="S.W.tab='pkg';renderWiz()">Health packages</button><button class="${W.tab === 'tst' ? 'on' : ''}" onclick="S.W.tab='tst';renderWiz()">Single tests</button></div>
+      <input class="in mt" id="tsearch" placeholder="Search tests" value="${esc(W.search)}" aria-label="Search tests">
+      <div class="col mt">${list.map(t => `<label class="chk ${W.tests.has(t.id) ? 'on' : ''}"><input type="checkbox" ${W.tests.has(t.id) ? 'checked' : ''} onchange="S.W.tests.has(${t.id})?S.W.tests.delete(${t.id}):S.W.tests.add(${t.id});renderWiz()">
+        <div class="grow"><div class="row"><b>${esc(t.name)}</b><span class="price">${t.mrp && t.mrp > t.price ? `<s>${rupee(t.mrp)}</s> ` : ''}<b>${rupee(t.price)}</b></span></div>
+        ${t.includes ? `<div class="tiny muted">${esc(t.includes)}</div>` : ''}<div>${t.fasting ? '<span class="pill amber">Fasting 10–12 h</span>' : '<span class="pill green">No fasting</span>'} <span class="tiny muted">Report in ${Math.round(t.sla_min / 60) + 6} h</span></div></div></label>`).join('') || '<div class="small muted">No match.</div>'}</div>
+      <div class="sumbar mt"><span>${sel.length} selected</span><b>${rupee(total)}</b></div>`, W.tests.size > 0);
+    const s = $('#tsearch'); s.oninput = () => { W.search = s.value; clearTimeout(S.keys.st); S.keys.st = setTimeout(() => { renderWiz().then(() => { const n = $('#tsearch'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }); }, 250); };
+  } else if (W.step === 4) {
+    const addr = h.addresses.find(a => a.id === W.address_id);
+    const days = [...Array(5)].map((_, i) => { const d = new Date(S.cfg.today + 'T00:00:00+05:30'); d.setDate(d.getDate() + i); return d.toLocaleDateString('en-CA', TZ); });
+    const sl = await api('GET', `/api/slots?date=${W.date}&zone=${encodeURIComponent(addr.zone_id)}`).catch(() => []);
+    if (W.date === days[0] && !W.autoDay && sl.length && sl.every(s => s.full || s.past)) { W.autoDay = true; W.date = days[1]; return renderWiz(); }
+    if (W.slot && !sl.find(s => s.slot === W.slot && !s.full && !s.past)) W.slot = null;
+    const fasting = (W.testRows || []).some(t => W.tests.has(t.id) && t.fasting);
+    el.innerHTML = wizStep(4, 'Date and time slot', `<label class="f">Date</label><div>${days.map(d => `<span class="chip ${W.date === d ? 'on' : ''}" onclick="S.W.date='${d}';S.W.slot=null;renderWiz()">${fmtDate(d)}</span>`).join('')}</div>
+      <label class="f">Slot · ${esc(addr.sector)} (zone ${esc(addr.zone_id)})</label><div>${sl.map(s => {
+        const off = s.full || s.past; const left = s.capacity - s.booked;
+        return `<span class="chip ${W.slot === s.slot ? 'on' : ''} ${off ? 'off' : ''}" ${off ? 'aria-disabled="true"' : `onclick="S.W.slot='${s.slot}';renderWiz()"`}>${esc(s.slot)}<small>${s.past ? 'passed' : s.full ? 'full' : left + ' left'}</small></span>`;
+      }).join('')}</div>
+      ${fasting ? '<div class="note amber small mt">Fasting tests selected: morning slots (7–10 AM) work best.</div>' : ''}
+      <div class="note small mt">Each slot holds only as many visits as the riders of this territory can serve, so a slot never gets overbooked.</div>`, !!W.slot);
+  } else if (W.step === 5) {
+    const m = h.members.find(x => x.id === W.member_id), a = h.addresses.find(x => x.id === W.address_id);
+    const lab = S.cfg.labs.find(l => l.id === W.lab_id);
+    const sel = (W.testRows || []).filter(t => W.tests.has(t.id));
+    const total = sel.reduce((s, t) => s + t.price, 0);
+    const fee = total >= S.cfg.settings.free_above ? 0 : S.cfg.settings.collection_fee;
+    const pay = Math.max(0, total + fee - (W.disc || 0));
+    const fasting = sel.some(t => t.fasting);
+    el.innerHTML = wizStep(5, 'Review and pay', `
+      <div class="card"><div class="kv"><div>Patient</div><div><b>${esc(m.name)}</b></div><div>Address</div><div>${esc(a.label)} · ${esc(a.sector)}<div class="small muted">${esc([a.house, a.floor, a.landmark].filter(Boolean).join(', '))}</div></div>
+        <div>Lab</div><div>${esc(lab.name)}</div><div>Slot</div><div>${fmtDate(W.date)}, ${esc(W.slot)}</div><div>Tests</div><div>${sel.map(t => esc(t.name)).join(', ')}</div></div>
+        ${fasting ? '<div class="note amber small mt">Fasting needed. We will remind you the evening before.</div>' : ''}</div>
+      <label class="f" for="cm">Main contact number</label><input class="in" id="cm" value="${esc(W.main)}" inputmode="numeric" maxlength="10" oninput="S.W.main=this.value">
+      <label class="f" for="ca">Alternate number (called if the main one is not reachable)</label><input class="in" id="ca" value="${esc(W.alt)}" inputmode="numeric" maxlength="10" placeholder="Optional" oninput="S.W.alt=this.value">
+      <label class="f" for="rx">Doctor’s prescription (optional)</label><input class="in" type="file" id="rx" accept="image/*,.pdf">
+      <label class="f" for="cpn">Coupon</label><div class="row gap"><input class="in" id="cpn" value="${esc(W.coupon)}" placeholder="e.g. HEALTH10" style="text-transform:uppercase"><button class="btn ghost nowrap" onclick="applyCoupon(${total})">${W.disc ? 'Applied ✓' : 'Apply'}</button></div>
+      ${W.couponNote ? `<div class="tiny muted">${esc(W.couponNote)}</div>` : ''}
+      <label class="f">Payment</label><div class="col">
+        ${[['online', 'Pay online', 'Cards, UPI apps, net banking' + (S.cfg.integrations.payments ? ' · Razorpay' : ' · demo gateway')], ['upi_qr', 'UPI QR', 'Scan, pay, then enter the UTR; verified by our team'], ['cash', 'Cash on collection', 'Pay the collector at your door']].map(([v, l, s]) =>
+          `<label class="chk ${W.pay === v ? 'on' : ''}"><input type="radio" name="pm" ${W.pay === v ? 'checked' : ''} onchange="S.W.pay='${v}';renderWiz()"><div><b>${l}</b><div class="small muted">${s}</div></div></label>`).join('')}</div>
+      <div class="card mt"><div class="row small"><span>Tests</span><span>${rupee(total)}</span></div><div class="row small"><span>Home collection</span><span>${fee ? rupee(fee) : 'Free'}</span></div>
+        ${W.disc ? `<div class="row small"><span>Coupon ${esc(W.coupon)}</span><span>− ${rupee(W.disc)}</span></div>` : ''}
+        <div class="row mt"><b>Total</b><b>${rupee(pay)}</b></div>
+        <div class="tiny muted mt">${fee ? `Home collection is free above ${rupee(S.cfg.settings.free_above)}. ` : ''}Everything is shown before you pay. Nothing is added later.</div></div>`, true, 'Confirm booking');
+    const rx = $('#rx'); rx.onchange = () => { S.W.rx = rx.files[0] || null; };
+  }
+}
+async function applyCoupon(total) {
+  const code = $('#cpn').value.trim().toUpperCase();
+  if (!code) { S.W.coupon = ''; S.W.disc = 0; S.W.couponNote = ''; return renderWiz(); }
+  const r = await act(() => api('POST', '/api/coupons/check', { code, tests_total: total }));
+  if (r) { S.W.coupon = r.code; S.W.disc = r.discount; S.W.couponNote = `${r.note} · you save ${rupee(r.discount)}`; toast('Coupon applied'); }
+  else { S.W.coupon = ''; S.W.disc = 0; S.W.couponNote = ''; }
+  renderWiz();
+}
+function wizBack() { if (S.W.step > 1) { S.W.step--; renderWiz(); window.scrollTo(0, 0); } }
+async function wizNext() {
+  const W = S.W;
+  if (W.step < 5) { W.step++; window.scrollTo(0, 0); return renderWiz(); }
+  const btn = $('.wz-foot .btn.green'); if (btn) btn.disabled = true;
+  const r = await act(() => api('POST', '/api/bookings', {
+    member_id: W.member_id, address_id: W.address_id, lab_id: W.lab_id, test_ids: [...W.tests], date: W.date, slot: W.slot,
+    contact_main: W.main, contact_alt: W.alt, pay_method: W.pay, coupon: W.coupon,
+  }));
+  if (btn) btn.disabled = false;
+  if (!r) return;
+  if (W.rx) { const fd = new FormData(); fd.append('file', W.rx); await act(() => api('POST', `/api/bookings/${r.id}/prescription`, undefined, fd)); }
+  S.W = null;
+  if (r.pay_method === 'online') payModal(r);
+  else if (r.pay_method === 'upi_qr') upiModal(r);
+  else { toast('Booking confirmed: ' + r.code); location.hash = '#/p/b/' + r.id; }
+}
+function payModal(b) {
+  if (b.rp_order || (S.cfg.integrations.payments && S.cfg.razorpay_key)) return razorpayCheckout(b);
+  modal(`<h3>Complete payment</h3><div class="gw"><div class="gh"><b>Demo payment gateway</b><span>${rupee(b.amount)}</span></div>
+    <div class="gb"><p class="small muted">This stands in for Razorpay checkout until the live keys are added. No real money moves.</p>
+    <div class="kv"><div>Booking</div><div>${esc(b.code)}</div><div>Pay to</div><div>${esc(BRAND().company || BRAND().name)}</div></div>
+    <button class="btn green block mt" id="pyes">Pay ${rupee(b.amount)}</button><button class="btn plain block" id="pno">Simulate a failed payment</button></div></div>`, { sticky: true, nofocus: true });
+  $('#pyes').onclick = async () => { const r = await act(() => api('POST', `/api/bookings/${b.id}/pay`, { result: 'success' }), 'Payment received'); if (r) { closeModal(); location.hash = '#/p/b/' + b.id; } };
+  $('#pno').onclick = async () => { await act(() => api('POST', `/api/bookings/${b.id}/pay`, { result: 'failed' })); toast('Payment failed. You can retry from the booking page.', 'err'); closeModal(); location.hash = '#/p/b/' + b.id; };
+}
+function loadScript(src) { return new Promise((res, rej) => { if ($(`script[src="${src}"]`)) return res(); const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); }); }
+async function razorpayCheckout(b) {
+  let order = b.rp_order, key = b.rp_key || S.cfg.razorpay_key;
+  if (!order) { const r = await act(() => api('POST', `/api/bookings/${b.id}/pay`, { retry: true })); if (!r) return; order = r.rp_order; key = r.rp_key; }
+  try { await loadScript('https://checkout.razorpay.com/v1/checkout.js'); } catch (e) { return toast('Could not open the payment page. Check the internet connection.', 'err'); }
+  const rzp = new window.Razorpay({
+    key, order_id: order, amount: Math.round(b.amount * 100), currency: 'INR', name: BRAND().name, description: b.code,
+    prefill: { contact: S.user.phone, name: S.user.name, email: S.user.email || '' }, theme: { color: '#0E5E6F' },
+    handler: async resp => { const r = await act(() => api('POST', `/api/bookings/${b.id}/pay`, resp), 'Payment received'); location.hash = '#/p/b/' + b.id; if (r) S.keys.bact = null; },
+    modal: { ondismiss: () => { toast('Payment not completed. You can retry from the booking page.', 'err'); location.hash = '#/p/b/' + b.id; } },
+  });
+  rzp.open();
+}
+function upiModal(b) {
+  modal(`<h3>Pay by UPI QR</h3><p class="small muted">Scan with any UPI app and pay ${rupee(b.amount)}. Then enter the 12-digit UTR (UPI reference number) from your UPI app.</p>
+    <div class="qrbox" id="upiqr"></div>${b.upi_link ? `<a class="btn ghost block" href="${esc(b.upi_link)}">Open UPI app</a>` : '<div class="demo-help center">Demo QR. It is not linked to any UPI account.</div>'}
+    <label class="f" for="utr">UTR / reference number</label><input class="in" id="utr" inputmode="numeric" maxlength="12" placeholder="12-digit UTR">
+    ${S.cfg.demo ? `<button class="btn plain sm" onclick="$('#utr').value=String(Date.now()).slice(-12)">Fill a demo UTR</button>` : ''}
+    <button class="btn green block mt" id="usub">Submit UTR</button><button class="btn plain block" onclick="closeModal();location.hash='#/p/b/${b.id}'">I will pay later</button>`, { sticky: true, nofocus: true });
+  try { new QRCode($('#upiqr'), { text: b.upi_link || ('DEMO QR - NOT A PAYMENT - ' + b.code), width: 180, height: 180 }); } catch (e) { /* ignore */ }
+  $('#usub').onclick = async () => { const r = await act(() => api('POST', `/api/bookings/${b.id}/pay`, { utr: $('#utr').value }), 'UTR submitted; our team will verify it'); if (r) { closeModal(); location.hash = '#/p/b/' + b.id; } };
+}
+
+/* ---- booking detail */
+const P_STEPS = ['Booked', 'Collector assigned', 'Availability confirmed', 'On the way', 'Arrived', 'Sample collected', 'Delivered to lab', 'Report ready'];
+const P_IDX = { PAYMENT_PENDING: 0, BOOKED: 0, OFFERED: 0, RECOLLECT_PENDING: 0, ASSIGNED: 1, CONFIRMING: 1, UNREACHABLE: 1, CONFIRMED: 2, EN_ROUTE: 3, ARRIVED: 4, COLLECTED: 5, TO_LAB: 5, DELIVERED: 6, REPORT_READY: 7, SAMPLE_REJECTED: 6 };
+async function patientBooking(id) {
+  $('#app').innerHTML = mobileShell('Booking', '', `<div id="bh"></div><div id="bmapw" class="mt"><div id="bmap" class="map"></div><div id="beta" class="small muted mt"></div></div>
+    <div id="bact" class="mt"></div><div class="sec">Progress</div><div class="card"><ul class="steps" id="bsteps"></ul></div>
+    <div id="bchatw"></div><div id="bpay"></div><div class="sec">Activity</div><div class="card log" id="blog"></div>`, { nav: patientNav(''), role: 'patient' });
+  mkMap('bmap');
+  every(3000, async () => {
+    const b = await api('GET', '/api/bookings/' + id).catch(() => null);
+    if (!b || !$('#bh')) return;
+    S.cur = b;
+    $('.m-top .s').textContent = b.code;
+    $('#bh').innerHTML = `<div class="card"><div class="row"><div><div class="small muted">${esc(b.code)}</div><h3 style="font-size:17px">${esc(b.patient_name)}</h3></div>${pill(b.status)}</div>
+      <div class="small mt">${b.slot_date ? fmtDate(b.slot_date) + ', ' + esc(b.slot) : 'Time not chosen yet'} · ${esc(b.lab ? b.lab.name : '')}</div><div class="small muted">${esc(testsText(b))}</div>
+      <div class="small muted">${esc(b.addr)}, ${esc(b.sector)} · zone ${esc(b.zone_id || '')}</div>
+      ${b.track_url && !['CANCELLED'].includes(b.status) ? `<button class="btn sm plain mt" onclick="shareLink('${esc(b.track_url)}','Track ${esc(b.code)}')">Share live tracking with family</button>` : ''}</div>`;
+    const idx = P_IDX[b.status] ?? 0;
+    $('#bsteps').innerHTML = b.status === 'CANCELLED' ? '<li>Booking cancelled</li>' : b.status === 'SAMPLE_REJECTED' ? `<li class="cur"><span class="b"></span>Sample could not be tested (${esc(b.recollect_reason || '')}). A free re-collection was created.</li>`
+      : P_STEPS.map((s, i) => { const done = i < idx || (i === idx && i === 7); return `<li class="${done ? 'done' : i === idx ? 'cur' : ''}"><span class="b">${done ? '✓' : ''}</span>${esc(s)}</li>`; }).join('');
+    const r = b.rider;
+    const items = [{ lat: b.lat, lng: b.lng, color: '#15936B', label: '⌂', pin: true, tip: 'Pickup address' }];
+    if (r && ['ASSIGNED', 'CONFIRMING', 'CONFIRMED', 'EN_ROUTE', 'ARRIVED', 'COLLECTED', 'TO_LAB'].includes(b.status)) items.push({ lat: r.lat, lng: r.lng, color: '#0E5E6F', label: '🏍', tip: r.name, z: 500 });
+    if (['COLLECTED', 'TO_LAB', 'DELIVERED', 'REPORT_READY'].includes(b.status) && b.lab) items.push({ lat: b.lab.lat, lng: b.lab.lng, color: '#C2410C', label: 'L', pin: true, tip: b.lab.name });
+    const line = r && b.status === 'EN_ROUTE' ? [[r.lat, r.lng], [b.lat, b.lng]] : r && b.status === 'TO_LAB' ? [[r.lat, r.lng], [b.lab.lat, b.lab.lng]] : null;
+    drawMap('bmap', items, line);
+    $('#beta').innerHTML = r && r.eta_min && b.status === 'EN_ROUTE' ? `<b>${esc(r.name)}</b> is about <b>${r.eta_min} min</b> away (${r.dist_km} km)` : r && b.status === 'TO_LAB' ? `Sample on the way to ${esc(b.lab.name)} · about ${r.eta_min} min` : '';
+    const key = [b.status, b.pay_status, b.rating, !!b.report_url, b.refund_status].join('|');
+    if (S.keys.bact !== key) { S.keys.bact = key; $('#bact').innerHTML = patientAction(b); }
+    const live = $('#bcode-live'); if (live && r) live.textContent = r.eta_min && b.status === 'EN_ROUTE' ? `${r.eta_min} min away` : '';
+    if (r && !['CANCELLED', 'REPORT_READY', 'DELIVERED'].includes(b.status)) {
+      if (!$('#bchat')) $('#bchatw').innerHTML = `<div class="sec">Chat with your collector</div><div class="card"><div class="chat" id="bchat" aria-live="polite"></div>
+        <form class="row gap mt" onsubmit="event.preventDefault();sendMsg(${b.id},'bmsg')"><input class="in" id="bmsg" placeholder="Type a message" aria-label="Message"><button class="btn sm">Send</button></form></div>`;
+      renderChat('bchat', b.messages);
+    } else $('#bchatw').innerHTML = '';
+    $('#blog').innerHTML = b.events.slice().reverse().map(e => `<div><span>${fmtTime(e.ts)}</span><span>${esc(e.text)}</span></div>`).join('');
+    $('#bpay').innerHTML = b.pay_method === 'free' ? '' : `<div class="sec">Payment</div><div class="card"><div class="row"><span>${esc(PAY_M[b.pay_method] || b.pay_method)}</span>${payPill(b.pay_status)}</div>
+      <div class="row small mt"><span class="muted">Tests</span><span>${rupee(b.tests_total)}</span></div><div class="row small"><span class="muted">Home collection</span><span>${b.collection_fee ? rupee(b.collection_fee) : 'Free'}</span></div>
+      ${b.discount ? `<div class="row small"><span class="muted">Coupon ${esc(b.coupon)}</span><span>− ${rupee(b.discount)}</span></div>` : ''}
+      <div class="row mt"><b>Total</b><b>${rupee(b.amount)}</b></div>${b.utr ? `<div class="tiny muted">UTR ${esc(b.utr)}</div>` : ''}
+      ${b.refund_status ? `<div class="note small mt">Refund ${b.refund_status === 'refunded' ? 'processed' : 'requested; it is usually completed within 5–7 working days'} · ${rupee(b.refund_amount)}</div>` : ''}
+      ${b.receipt_url ? `<a class="btn sm plain mt" href="${esc(b.receipt_url)}" target="_blank" rel="noopener">Receipt</a>` : ''}${b.prescription_url ? ` <a class="btn sm plain mt" href="${esc(b.prescription_url)}" target="_blank" rel="noopener">Prescription</a>` : ''}</div>`;
+  });
+}
+function patientAction(b) {
+  const r = b.rider;
+  const canChange = !['EN_ROUTE', 'ARRIVED', 'COLLECTED', 'TO_LAB', 'DELIVERED', 'REPORT_READY', 'CANCELLED', 'SAMPLE_REJECTED', 'RECOLLECT_PENDING'].includes(b.status);
+  let h = '';
+  if (b.status === 'RECOLLECT_PENDING') h += `<div class="card warn"><h3>Choose a time for the free re-collection</h3><p class="small">${esc(b.lab ? b.lab.name : 'The lab')} could not test the earlier sample: ${esc(b.recollect_reason || '')}. There is no charge for collecting again.</p>
+    <button class="btn amber block" onclick="rescheduleModal(${b.id},'${esc(b.zone_id)}',true)">Choose date and time</button></div>`;
+  if (b.status === 'PAYMENT_PENDING') h += `<div class="card warn"><h3>Payment pending</h3><p class="small">Complete the payment to confirm this booking. The slot is held for you.</p><button class="btn green block" onclick='${b.pay_method === 'online' ? 'payModal' : 'upiModal'}(${JSON.stringify({ id: b.id, code: b.code, amount: b.amount })})'>Pay ${rupee(b.amount)}</button></div>`;
+  if (['BOOKED', 'OFFERED'].includes(b.status)) h += `<div class="card"><h3>Finding your collector</h3><p class="small muted">The rider of your territory gets the job first. If they are busy, the nearest rider from a neighbouring territory gets it.</p></div>`;
+  if (['ASSIGNED', 'CONFIRMING', 'UNREACHABLE'].includes(b.status)) h += `<div class="card hl"><h3>${esc(r ? r.name : 'Collector')} will visit</h3><p class="small">Please confirm that the patient will be at the address for the slot.</p>
+    <button class="btn green block" onclick="confirmAvail(${b.id})">Yes, we will be available</button>${b.status === 'UNREACHABLE' ? '<div class="note amber small mt">We could not reach you by phone. Confirm here or our team will call you.</div>' : ''}</div>`;
+  if (['CONFIRMED', 'EN_ROUTE', 'ARRIVED'].includes(b.status) && r) h += `<div class="card hl"><div class="row"><div class="row start gap"><span class="mk av">${esc(initials(r.name))}</span>
+      <div><b>${esc(r.name)}</b><div class="small muted">Trained collector · ★ ${r.rating} · ${esc(r.vehicle)} ${esc(r.vehicle_no || '')}</div><div class="small" id="bcode-live"></div></div></div></div>
+    <div class="row mt codebox"><div class="small muted">Your 4-digit code<br><span class="tiny">Share only at the door</span></div><span class="big-code">${esc(b.verify_code)}</span></div>
+    <div class="row gap mt"><button class="btn ghost grow" onclick="maskedCall(${b.id},'${esc(r.name)}')">Call (masked)</button><button class="btn ghost grow" onclick="const c=document.getElementById('bmsg');if(c){c.scrollIntoView({behavior:'smooth'});setTimeout(()=>c.focus(),300)}">Chat</button></div></div>`;
+  if (['COLLECTED', 'TO_LAB'].includes(b.status)) h += `<div class="card"><h3>Sample collected</h3><p class="small">Box <b>${esc(b.box_id)}</b> with ${b.tubes} tube(s) is on its way to ${esc(b.lab.name)}. Lab deadline: ${esc(slaText(b))}.</p></div>`;
+  if (b.status === 'DELIVERED') h += `<div class="card"><h3>Delivered to ${esc(b.lab.name)}</h3><p class="small muted">Your report will appear here as soon as the lab uploads it. We will also notify you.</p></div>`;
+  if (b.status === 'REPORT_READY') h += `<div class="card hl"><h3>Report ready</h3><a class="btn green block" href="${esc(b.report_url)}" target="_blank" rel="noopener">View report</a><button class="btn plain block" onclick="shareLink('${esc(b.report_url)}','Report ${esc(b.code)}')">Share with your doctor</button></div>`;
+  if (['DELIVERED', 'REPORT_READY'].includes(b.status)) h += b.rating ? `<div class="card small">You rated this visit ${'★'.repeat(b.rating)}${'☆'.repeat(5 - b.rating)}${b.feedback ? ' · “' + esc(b.feedback) + '”' : ''}</div>`
+    : `<div class="card"><h3>How was your collector?</h3><div class="stars" id="stars" role="radiogroup" aria-label="Rating">${[1, 2, 3, 4, 5].map(i => `<button aria-label="${i} star" onclick="pickStar(${i})">★</button>`).join('')}</div>
+      <input class="in mt" id="fb" placeholder="Anything we should know? (optional)"><button class="btn block mt" onclick="sendRating(${b.id})">Submit rating</button></div>`;
+  if (canChange) h += `<div class="row gap mt"><button class="btn ghost grow" onclick="rescheduleModal(${b.id},'${esc(b.zone_id)}')">Reschedule</button><button class="btn ghost grow danger" onclick="cancelBooking(${b.id}, ${['paid', 'verifying'].includes(b.pay_status) ? 1 : 0})">Cancel booking</button></div>`;
+  return h;
+}
+let STAR = 0;
+function pickStar(i) { STAR = i; $$('#stars button').forEach((b, j) => b.classList.toggle('on', j < i)); }
+async function sendRating(id) { if (!STAR) return toast('Tap the stars to rate', 'err'); await act(() => api('POST', `/api/bookings/${id}/rate`, { stars: STAR, feedback: $('#fb').value }), 'Thank you for the feedback'); S.keys.bact = null; }
+async function confirmAvail(id) { await act(() => api('POST', `/api/bookings/${id}/confirm-availability`), 'Thanks, availability confirmed'); S.keys.bact = null; }
+async function cancelBooking(id, paid) {
+  const reason = await promptBox('Cancel this booking?', 'Reason', { options: ['Plans changed', 'Booked by mistake', 'Found another time elsewhere', 'Doctor changed the tests', 'Other'], text: paid ? 'The slot is released and the full amount is refunded to the original payment method.' : 'The slot is released for someone else.', yes: 'Cancel booking', cls: 'red' });
+  if (reason == null) return;
+  if (await act(() => api('POST', `/api/bookings/${id}/cancel`, { reason }), 'Booking cancelled')) S.keys.bact = null;
+}
+async function rescheduleModal(id, zone, recollect) {
+  const days = [...Array(5)].map((_, i) => { const d = new Date(S.cfg.today + 'T00:00:00+05:30'); d.setDate(d.getDate() + i); return d.toLocaleDateString('en-CA', TZ); });
+  let date = days[0], slot = null;
+  const box = modal(`<h3>${recollect ? 'Free re-collection' : 'Reschedule'}</h3><div id="rsd"></div>`, { nofocus: true });
+  const draw = async () => {
+    const sl = await api('GET', `/api/slots?date=${date}&zone=${encodeURIComponent(zone)}`).catch(() => []);
+    $('#rsd', box).innerHTML = `<label class="f">Date</label><div>${days.map(d => `<span class="chip ${d === date ? 'on' : ''}" data-d="${d}">${fmtDate(d)}</span>`).join('')}</div>
+      <label class="f">Slot</label><div>${sl.map(s => `<span class="chip ${slot === s.slot ? 'on' : ''} ${s.full || s.past ? 'off' : ''}" data-s="${s.full || s.past ? '' : s.slot}">${esc(s.slot)}<small>${s.past ? 'passed' : s.full ? 'full' : (s.capacity - s.booked) + ' left'}</small></span>`).join('')}</div>
+      <div class="row mt"><button class="btn ghost" onclick="closeModal()">Close</button><button class="btn" id="rsave" ${slot ? '' : 'disabled'}>Save</button></div>`;
+    $('#rsd', box).onclick = e => { const c = e.target.closest('.chip'); if (!c) return; if (c.dataset.d) { date = c.dataset.d; slot = null; draw(); } else if (c.dataset.s) { slot = c.dataset.s; draw(); } };
+    const sv = $('#rsave', box); if (sv) sv.onclick = async () => { if (await act(() => api('POST', `/api/bookings/${id}/${recollect ? 'recollect' : 'reschedule'}`, { date, slot }), recollect ? 'Re-collection booked' : 'Rescheduled')) { closeModal(); S.keys.bact = null; } };
+  };
+  draw();
+}
+async function maskedCall(bid, name, target = 'main') {
+  const r = await act(() => api('POST', '/api/calls/connect', { booking_id: bid, target }));
+  if (!r) return;
+  modal(`<div class="center"><div class="mk av big">☎</div>
+    <h3>${r.live ? 'Connecting you to ' : 'Calling '}${esc(name)}…</h3><p class="small muted">${r.live ? 'Your phone will ring first. The call goes through a masked line: neither side sees the other’s number.' : 'Connected through a masked line. Neither side sees the other’s personal number.'}</p>
+    ${r.live ? '' : '<div class="demo-help">Demo: no real call is placed.</div>'}<button class="btn red block mt" onclick="closeModal()">${r.live ? 'Close' : 'End call'}</button></div>`);
+}
+function renderChat(id, msgs) {
+  const el = document.getElementById(id); if (!el) return;
+  const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 30;
+  el.innerHTML = msgs.length ? msgs.map(m => `<div class="msg ${m.sender === S.user.role ? 'me' : ''}"><div class="w">${esc(m.name)} · ${fmtTime(m.ts)}</div>${esc(m.text)}</div>`).join('') : '<div class="small muted">No messages yet.</div>';
+  if (atBottom) el.scrollTop = el.scrollHeight;
+}
+async function sendMsg(id, inputId) {
+  const i = document.getElementById(inputId); const text = i.value.trim(); if (!text) return;
+  if (await act(() => api('POST', `/api/bookings/${id}/messages`, { text }))) i.value = '';
+}

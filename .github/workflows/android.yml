@@ -2,9 +2,10 @@ name: Android APKs
 
 on:
   push:
-    branches: [main]
+    branches: [main, v2]
     paths:
       - 'android/**'
+      - 'static/icon.svg'
       - '.github/workflows/android.yml'
   workflow_dispatch:
 
@@ -32,21 +33,21 @@ jobs:
       - name: Collect APKs
         run: |
           mkdir -p dist
-          cp android/app/build/outputs/apk/patient/debug/app-patient-debug.apk dist/GGN-Patient-demo.apk
-          cp android/app/build/outputs/apk/rider/debug/app-rider-debug.apk dist/GGN-Rider-demo.apk
+          cp android/app/build/outputs/apk/patient/debug/app-patient-debug.apk dist/Swansetu-Patient.apk
+          cp android/app/build/outputs/apk/rider/debug/app-rider-debug.apk dist/Swansetu-Rider.apk
           ls -la dist
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ggn-demo-apks
+          name: swansetu-apks
           path: dist/*.apk
 
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: apk-build-${{ github.run_number }}
-          name: GGN demo apps (build ${{ github.run_number }})
+          tag_name: ${{ github.ref_name == 'main' && 'apk-build' || 'swansetu-apk' }}-${{ github.run_number }}
+          name: Swansetu apps (build ${{ github.run_number }}, ${{ github.ref_name }})
           body: |
-            GGN Patient and GGN Rider demo apps for Android 8.0 and newer.
-            They open the live demo at https://ggn-medicine-demo.onrender.com.
+            Swansetu (patient) and Swansetu Rider apps for Android 8.0 and newer.
+            They open the live system at https://swansetu-ggn.onrender.com.
             Install by allowing "Install unknown apps" for your browser or file manager.
           files: dist/*.apk

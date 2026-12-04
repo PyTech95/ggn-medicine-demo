@@ -2,7 +2,8 @@ plugins {
     id 'com.android.application'
 }
 
-def demoUrl = 'https://ggn-medicine-demo.onrender.com/'
+// Server the apps open. Change it here (or pass -PappUrl=https://your-domain/) when the domain is ready.
+def demoUrl = project.findProperty('appUrl') ?: 'https://swansetu-ggn.onrender.com/'
 
 android {
     namespace 'com.pytech.ggn'
@@ -11,8 +12,8 @@ android {
     defaultConfig {
         minSdk 26
         targetSdk 35
-        versionCode 1
-        versionName '1.0-demo'
+        versionCode 2
+        versionName '2.0'
     }
 
     buildFeatures {
@@ -23,12 +24,12 @@ android {
     productFlavors {
         patient {
             dimension 'role'
-            applicationId 'com.pytechdigital.ggn.patient'
+            applicationId 'com.pytechdigital.swansetu.patient'
             buildConfigField 'String', 'START_URL', "\"${demoUrl}?app=patient\""
         }
         rider {
             dimension 'role'
-            applicationId 'com.pytechdigital.ggn.rider'
+            applicationId 'com.pytechdigital.swansetu.rider'
             buildConfigField 'String', 'START_URL', "\"${demoUrl}?app=rider\""
         }
     }

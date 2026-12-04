@@ -1,0 +1,214 @@
+"""SQLite storage. One file, WAL mode, a single process lock — enough for one city at this scale.
+
+To move to PostgreSQL later, only q()/x()/many() and the schema here need changing.
+"""
+import json
+import sqlite3
+import threading
+import time
+
+from .config import DB_PATH
+
+LOCK = threading.RLock()
+conn = sqlite3.connect(str(DB_PATH), check_same_thread=False)
+conn.row_factory = sqlite3.Row
+conn.execute("PRAGMA journal_mode=WAL")
+conn.execute("PRAGMA synchronous=NORMAL")
+conn.execute("PRAGMA foreign_keys=OFF")
+
+
+def q(sql, args=(), one=False):
+    with LOCK:
+        rows = conn.execute(sql, args).fetchall()
+    if one:
+        return dict(rows[0]) if rows else None
+    return [dict(r) for r in rows]
+
+
+def x(sql, args=()):
+    with LOCK:
+        cur = conn.execute(sql, args)
+        conn.commit()
+        return cur.lastrowid
+
+
+def many(sql, rows):
+    with LOCK:
+        conn.executemany(sql, rows)
+        conn.commit()
+
+
+def insert(table, rec):
+    cols = ",".join(rec.keys())
+    return x(f"INSERT INTO {table}({cols}) VALUES({','.join('?' * len(rec))})", tuple(rec.values()))
+
+
+def update(table, rid, **kw):
+    if not kw:
+        return
+    cols = ", ".join(f"{k}=?" for k in kw)
+    x(f"UPDATE {table} SET {cols} WHERE id=?", (*kw.values(), rid))
+
+
+def now():
+    return time.time()
+
+
+def jl(s, default=None):
+    try:
+        return json.loads(s) if s else (default if default is not None else [])
+    except Exception:
+        return default if default is not None else []
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, role TEXT, name TEXT, phone TEXT UNIQUE, lab_id INTEGER,
+  rider_id INTEGER, dist_id INTEGER, title TEXT, staff_role TEXT DEFAULT '', email TEXT DEFAULT '',
+  active INTEGER DEFAULT 1, lang TEXT DEFAULT 'en', created REAL);
+CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user_id INTEGER, created REAL, last_seen REAL);
+CREATE TABLE IF NOT EXISTS otps(phone TEXT PRIMARY KEY, otp_hash TEXT, created REAL, attempts INTEGER DEFAULT 0,
+  sends INTEGER DEFAULT 0, window_start REAL);
+CREATE TABLE IF NOT EXISTS areas(name TEXT PRIMARY KEY, lat REAL, lng REAL);
+CREATE TABLE IF NOT EXISTS territories(id TEXT PRIMARY KEY, name TEXT, color TEXT, rider_id INTEGER,
+  second_rider_id INTEGER, peak_start TEXT DEFAULT '07:00', peak_end TEXT DEFAULT '10:00', active INTEGER DEFAULT 1,
+  sort INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS zones(id TEXT PRIMARY KEY, q INTEGER, r INTEGER, name TEXT, lat REAL, lng REAL,
+  active INTEGER DEFAULT 1, territory_id TEXT, created REAL);
+CREATE TABLE IF NOT EXISTS labs(id INTEGER PRIMARY KEY, name TEXT, sector TEXT, address TEXT, lat REAL, lng REAL,
+  phone TEXT DEFAULT '', commission_pct REAL DEFAULT 15, accreditation TEXT DEFAULT '', active INTEGER DEFAULT 1);
+CREATE TABLE IF NOT EXISTS clinics(id INTEGER PRIMARY KEY, name TEXT, sector TEXT, lat REAL, lng REAL,
+  phone TEXT DEFAULT '', active INTEGER DEFAULT 1);
+CREATE TABLE IF NOT EXISTS tests(id INTEGER PRIMARY KEY, lab_id INTEGER, name TEXT, price INTEGER, fasting INTEGER,
+  sla_min INTEGER, active INTEGER DEFAULT 1, category TEXT DEFAULT 'Test', is_package INTEGER DEFAULT 0,
+  includes TEXT DEFAULT '', mrp INTEGER DEFAULT 0, tubes INTEGER DEFAULT 1);
+CREATE TABLE IF NOT EXISTS riders(id INTEGER PRIMARY KEY, name TEXT, phone TEXT, skill TEXT, vehicle TEXT,
+  vehicle_no TEXT DEFAULT '', pay_type TEXT, rate REAL, per_job REAL DEFAULT 0, status TEXT, lat REAL, lng REAL,
+  last_update REAL, km_today REAL DEFAULT 0, jobs_done INTEGER DEFAULT 0, rating REAL DEFAULT 4.7,
+  stale INTEGER DEFAULT 0, territory_id TEXT, kyc_status TEXT DEFAULT 'approved', docs TEXT DEFAULT '{}',
+  joined REAL, active INTEGER DEFAULT 1, gps_mode TEXT DEFAULT 'sim', base_lat REAL, base_lng REAL,
+  can_deliver INTEGER DEFAULT 1);
+CREATE TABLE IF NOT EXISTS rider_apps(id INTEGER PRIMARY KEY, name TEXT, phone TEXT, skill TEXT, vehicle TEXT,
+  vehicle_no TEXT, area TEXT, docs TEXT DEFAULT '{}', status TEXT DEFAULT 'pending', note TEXT DEFAULT '',
+  created REAL);
+CREATE TABLE IF NOT EXISTS members(id INTEGER PRIMARY KEY, user_id INTEGER, name TEXT, relation TEXT, age INTEGER,
+  gender TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS addresses(id INTEGER PRIMARY KEY, user_id INTEGER, label TEXT, house TEXT, floor TEXT,
+  landmark TEXT, sector TEXT, lat REAL, lng REAL, zone_id TEXT);
+CREATE TABLE IF NOT EXISTS distributors(id INTEGER PRIMARY KEY, name TEXT, address TEXT, sector TEXT, lat REAL,
+  lng REAL, phone TEXT DEFAULT '', gst TEXT DEFAULT '', active INTEGER DEFAULT 1, fee_base REAL DEFAULT 60,
+  fee_per_km REAL DEFAULT 8, cold_fee REAL DEFAULT 40);
+CREATE TABLE IF NOT EXISTS recipients(id INTEGER PRIMARY KEY, dist_id INTEGER, name TEXT, kind TEXT, contact TEXT,
+  phone TEXT, address TEXT, sector TEXT, lat REAL, lng REAL, zone_id TEXT, gst TEXT DEFAULT '',
+  active INTEGER DEFAULT 1);
+CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, dist_id INTEGER, name TEXT, pack TEXT,
+  cold_chain INTEGER DEFAULT 0, mrp REAL DEFAULT 0, active INTEGER DEFAULT 1);
+CREATE TABLE IF NOT EXISTS bookings(id INTEGER PRIMARY KEY, code TEXT UNIQUE, type TEXT, vehicle TEXT,
+  user_id INTEGER, member_id INTEGER, patient_name TEXT, lab_id INTEGER, tests TEXT, amount INTEGER,
+  tests_total INTEGER DEFAULT 0, collection_fee INTEGER DEFAULT 0, discount INTEGER DEFAULT 0, coupon TEXT,
+  addr TEXT, sector TEXT, zone_id TEXT, lat REAL, lng REAL, drop_name TEXT, drop_addr TEXT, drop_lat REAL,
+  drop_lng REAL, contact_main TEXT, contact_alt TEXT, pickup_name TEXT, boxes INTEGER, slot_date TEXT, slot TEXT,
+  status TEXT, pay_method TEXT, pay_status TEXT, utr TEXT, rp_order TEXT, rp_payment TEXT, rider_id INTEGER,
+  offer_rider_id INTEGER, offer_expires REAL, offer_tier INTEGER, declined TEXT DEFAULT '[]', verify_code TEXT,
+  handover_otp TEXT, pod_otp TEXT, box_id TEXT, tubes INTEGER, lab_tubes INTEGER, photo TEXT, pod_photo TEXT,
+  pod_name TEXT, sla_deadline REAL, assigned_at REAL, collected_at REAL, delivered_at REAL, report TEXT,
+  report_at REAL, rating INTEGER, feedback TEXT, created REAL, updated REAL, flags TEXT DEFAULT '{}',
+  dist_id INTEGER, recipient_id INTEGER, subtype TEXT DEFAULT '', items TEXT DEFAULT '[]',
+  cold_chain INTEGER DEFAULT 0, cod_amount INTEGER DEFAULT 0, cod_status TEXT DEFAULT '', invoice_no TEXT,
+  invoice_value INTEGER DEFAULT 0, attempt INTEGER DEFAULT 1, fail_reason TEXT, delivery_fee INTEGER DEFAULT 0,
+  prescription TEXT, parent_id INTEGER, recollect_reason TEXT, refund_status TEXT DEFAULT '',
+  refund_amount INTEGER DEFAULT 0, report_token TEXT, track_token TEXT, rider_km REAL DEFAULT 0,
+  rider_pay REAL DEFAULT 0, payout_id INTEGER, cash_amount INTEGER DEFAULT 0, cash_settled INTEGER DEFAULT 0,
+  remit_id INTEGER, notes TEXT DEFAULT '', cancel_reason TEXT DEFAULT '');
+CREATE INDEX IF NOT EXISTS ix_b_status ON bookings(status);
+CREATE INDEX IF NOT EXISTS ix_b_user ON bookings(user_id);
+CREATE INDEX IF NOT EXISTS ix_b_rider ON bookings(rider_id);
+CREATE INDEX IF NOT EXISTS ix_b_lab ON bookings(lab_id);
+CREATE INDEX IF NOT EXISTS ix_b_dist ON bookings(dist_id);
+CREATE INDEX IF NOT EXISTS ix_b_created ON bookings(created);
+CREATE INDEX IF NOT EXISTS ix_b_slot ON bookings(slot_date, slot, zone_id);
+CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, booking_id INTEGER, ts REAL, actor TEXT, text TEXT);
+CREATE INDEX IF NOT EXISTS ix_e_b ON events(booking_id);
+CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY, booking_id INTEGER, ts REAL, sender TEXT, name TEXT,
+  text TEXT);
+CREATE TABLE IF NOT EXISTS alerts(id INTEGER PRIMARY KEY, ts REAL, kind TEXT, text TEXT, booking_id INTEGER,
+  rider_id INTEGER, resolved INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS notifications(id INTEGER PRIMARY KEY, user_id INTEGER, ts REAL, title TEXT, body TEXT,
+  link TEXT, read INTEGER DEFAULT 0);
+CREATE INDEX IF NOT EXISTS ix_n_u ON notifications(user_id, read);
+CREATE TABLE IF NOT EXISTS outbox(id INTEGER PRIMARY KEY, ts REAL, channel TEXT, to_phone TEXT, kind TEXT,
+  body TEXT, status TEXT, provider_ref TEXT, error TEXT);
+CREATE TABLE IF NOT EXISTS coupons(code TEXT PRIMARY KEY, kind TEXT, value REAL, min_order INTEGER DEFAULT 0,
+  max_discount INTEGER DEFAULT 0, valid_till TEXT, usage_limit INTEGER DEFAULT 0, used INTEGER DEFAULT 0,
+  active INTEGER DEFAULT 1, note TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS payouts(id INTEGER PRIMARY KEY, rider_id INTEGER, created REAL, period_from REAL,
+  period_to REAL, jobs INTEGER, km REAL, earned REAL, cash_adjusted REAL, net REAL, status TEXT, paid_at REAL,
+  ref TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS cash_deposits(id INTEGER PRIMARY KEY, rider_id INTEGER, ts REAL, amount REAL,
+  method TEXT, ref TEXT, admin TEXT);
+CREATE TABLE IF NOT EXISTS settlements(id INTEGER PRIMARY KEY, lab_id INTEGER, month TEXT, collections INTEGER,
+  gross REAL, commission REAL, net REAL, status TEXT, paid_at REAL, ref TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS remittances(id INTEGER PRIMARY KEY, dist_id INTEGER, ts REAL, orders INTEGER,
+  cod REAL, fees REAL, net REAL, ref TEXT, admin TEXT);
+CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, ts REAL, user_id INTEGER, user_name TEXT, action TEXT,
+  detail TEXT);
+"""
+
+TABLES = ["settings", "users", "sessions", "otps", "areas", "territories", "zones", "labs", "clinics", "tests",
+          "riders", "rider_apps", "members", "addresses", "distributors", "recipients", "products", "bookings",
+          "events", "messages", "alerts", "notifications", "outbox", "coupons", "payouts", "cash_deposits",
+          "settlements", "remittances", "audit"]
+
+DEFAULT_SETTINGS = {
+    "slot_capacity": "2",        # visits per rider per slot (territory capacity = riders × this)
+    "offer_window": "45",        # seconds a rider has to accept an offer
+    "sla_minutes": "120",
+    "sim_speed": "12",
+    "geofence_m": "150",
+    "max_jobs": "3",             # active jobs one rider may hold
+    "collection_fee": "49",
+    "free_above": "999",
+    "delivery_base": "60",
+    "delivery_per_km": "8",
+    "delivery_cold_fee": "40",
+    "per_job_incentive": "15",
+    "pickup_fee": "150",         # charged to a lab for each clinic-to-lab pickup
+    "wider_fallback": "1",       # after neighbouring territories, try every other free rider before alerting Admin
+    "counters_day": "",
+}
+
+
+def setting(key):
+    r = q("SELECT value FROM settings WHERE key=?", (key,), one=True)
+    v = r["value"] if r else DEFAULT_SETTINGS.get(key, "0")
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return v
+
+
+def setting_raw(key):
+    r = q("SELECT value FROM settings WHERE key=?", (key,), one=True)
+    return r["value"] if r else DEFAULT_SETTINGS.get(key, "")
+
+
+def set_setting(key, value):
+    x("INSERT OR REPLACE INTO settings VALUES(?,?)", (key, str(value)))
+
+
+def create_schema():
+    with LOCK:
+        conn.executescript(SCHEMA)
+        conn.commit()
+
+
+def drop_all():
+    with LOCK:
+        for t in TABLES:
+            conn.execute(f"DROP TABLE IF EXISTS {t}")
+        conn.commit()
+
+
+def audit(user, action, detail=""):
+    x("INSERT INTO audit(ts,user_id,user_name,action,detail) VALUES(?,?,?,?,?)",
+      (now(), user["id"] if user else None, user["name"] if user else "system", action, detail[:500]))

@@ -4,21 +4,31 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0E5E6F">
-<title>GGN Medicine Delivery System · Live demo</title>
+<meta name="description" content="Home sample collection, lab logistics and medicine delivery in Gurugram on one shared rider network.">
+<title>Swansetu · Gurugram</title>
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/icon-512.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
-<link rel="stylesheet" href="/static/style.css?v=3">
+<link rel="stylesheet" href="/static/style.css?v=20">
 </head>
 <body>
-<div id="app"><div class="boot">Loading GGN demo…</div></div>
-<div id="toast"></div>
+<div id="app"><div class="boot">Loading…</div></div>
+<div id="toast" aria-live="polite"></div>
 <div id="modal"></div>
 <script src="/static/vendor/leaflet/leaflet.js"></script>
 <script src="/static/vendor/qrcode.min.js"></script>
 <script src="/static/vendor/html5-qrcode.min.js"></script>
-<script src="/static/app.js?v=3"></script>
+<script src="/static/js/core.js?v=20"></script>
+<script src="/static/js/charts.js?v=20"></script>
+<script src="/static/js/patient.js?v=20"></script>
+<script src="/static/js/rider.js?v=20"></script>
+<script src="/static/js/lab.js?v=20"></script>
+<script src="/static/js/dist.js?v=20"></script>
+<script src="/static/js/admin.js?v=20"></script>
+<script>route();</script>
 </body>
 </html>
