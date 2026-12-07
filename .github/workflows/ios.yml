@@ -1,0 +1,50 @@
+name: iOS apps
+
+on:
+  push:
+    branches: [main, v2]
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios.yml'
+  workflow_dispatch:
+    inputs:
+      app_base:
+        description: 'Site the apps open, e.g. https://swansetu.in (leave empty for the demo server)'
+        required: false
+        default: ''
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Build Patient and Rider for the iOS Simulator (no signing needed)
+        working-directory: ios
+        run: |
+          EXTRA=""
+          if [ -n "${{ github.event.inputs.app_base }}" ]; then EXTRA="APP_BASE=${{ github.event.inputs.app_base }}"; fi
+          for S in Patient Rider; do
+            xcodebuild -project Swansetu.xcodeproj -scheme "$S" -configuration Release \
+              -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+              -derivedDataPath build CODE_SIGNING_ALLOWED=NO $EXTRA build | tail -n 25
+          done
+          ls build/Build/Products/Release-iphonesimulator
+
+      - name: Package simulator builds
+        working-directory: ios/build/Build/Products/Release-iphonesimulator
+        run: |
+          zip -qr "$GITHUB_WORKSPACE/Swansetu-Patient-simulator.zip" Swansetu.app
+          zip -qr "$GITHUB_WORKSPACE/Swansetu-Rider-simulator.zip" SwansetuRider.app
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: swansetu-ios-simulator
+          path: Swansetu-*-simulator.zip

@@ -10,13 +10,13 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from core import config as C
 from core.dispatch import tick
 from core.seed import seed
-from core import r_admin, r_dist, r_lab, r_patient, r_public, r_rider
+from core import r_admin, r_dist, r_lab, r_meds, r_patient, r_public, r_rider, r_support, site
 
 
 async def sim_loop():
@@ -68,7 +68,7 @@ async def headers(request: Request, call_next):
     return resp
 
 
-for r in (r_public, r_patient, r_rider, r_lab, r_dist, r_admin):
+for r in (r_public, r_patient, r_meds, r_support, r_rider, r_lab, r_dist, r_admin, site):
     app.include_router(r.router)
 
 app.mount("/static", StaticFiles(directory=str(C.BASE / "static")), name="static")
@@ -76,13 +76,10 @@ app.mount("/static", StaticFiles(directory=str(C.BASE / "static")), name="static
 
 @app.get("/manifest.webmanifest")
 def manifest():
-    return JSONResponse({"name": C.BRAND["name"], "short_name": C.BRAND["name"], "start_url": "/?source=pwa",
+    return JSONResponse({"name": C.BRAND["name"], "short_name": C.BRAND["name"], "start_url": "/app?source=pwa", "scope": "/app",
                          "display": "standalone", "background_color": "#F3F6F7", "theme_color": C.BRAND["color"],
                          "icons": [{"src": "/static/icon.svg", "sizes": "any", "type": "image/svg+xml"},
                                    {"src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png"}]},
                         media_type="application/manifest+json")
 
 
-@app.get("/")
-def index():
-    return FileResponse(C.BASE / "static" / "index.html")

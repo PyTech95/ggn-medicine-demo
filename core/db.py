@@ -65,7 +65,8 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, role TEXT, name TEXT, phone TEXT UNIQUE, lab_id INTEGER,
   rider_id INTEGER, dist_id INTEGER, title TEXT, staff_role TEXT DEFAULT '', email TEXT DEFAULT '',
-  active INTEGER DEFAULT 1, lang TEXT DEFAULT 'en', created REAL);
+  active INTEGER DEFAULT 1, lang TEXT DEFAULT 'en', created REAL, notify_email INTEGER DEFAULT 1,
+  deleted INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user_id INTEGER, created REAL, last_seen REAL);
 CREATE TABLE IF NOT EXISTS otps(phone TEXT PRIMARY KEY, otp_hash TEXT, created REAL, attempts INTEGER DEFAULT 0,
   sends INTEGER DEFAULT 0, window_start REAL);
@@ -76,7 +77,8 @@ CREATE TABLE IF NOT EXISTS territories(id TEXT PRIMARY KEY, name TEXT, color TEX
 CREATE TABLE IF NOT EXISTS zones(id TEXT PRIMARY KEY, q INTEGER, r INTEGER, name TEXT, lat REAL, lng REAL,
   active INTEGER DEFAULT 1, territory_id TEXT, created REAL);
 CREATE TABLE IF NOT EXISTS labs(id INTEGER PRIMARY KEY, name TEXT, sector TEXT, address TEXT, lat REAL, lng REAL,
-  phone TEXT DEFAULT '', commission_pct REAL DEFAULT 15, accreditation TEXT DEFAULT '', active INTEGER DEFAULT 1);
+  phone TEXT DEFAULT '', commission_pct REAL DEFAULT 15, accreditation TEXT DEFAULT '', active INTEGER DEFAULT 1,
+  email TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS clinics(id INTEGER PRIMARY KEY, name TEXT, sector TEXT, lat REAL, lng REAL,
   phone TEXT DEFAULT '', active INTEGER DEFAULT 1);
 CREATE TABLE IF NOT EXISTS tests(id INTEGER PRIMARY KEY, lab_id INTEGER, name TEXT, price INTEGER, fasting INTEGER,
@@ -97,7 +99,8 @@ CREATE TABLE IF NOT EXISTS addresses(id INTEGER PRIMARY KEY, user_id INTEGER, la
   landmark TEXT, sector TEXT, lat REAL, lng REAL, zone_id TEXT);
 CREATE TABLE IF NOT EXISTS distributors(id INTEGER PRIMARY KEY, name TEXT, address TEXT, sector TEXT, lat REAL,
   lng REAL, phone TEXT DEFAULT '', gst TEXT DEFAULT '', active INTEGER DEFAULT 1, fee_base REAL DEFAULT 60,
-  fee_per_km REAL DEFAULT 8, cold_fee REAL DEFAULT 40);
+  fee_per_km REAL DEFAULT 8, cold_fee REAL DEFAULT 40, retail INTEGER DEFAULT 0, email TEXT DEFAULT '',
+  drug_licence TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS recipients(id INTEGER PRIMARY KEY, dist_id INTEGER, name TEXT, kind TEXT, contact TEXT,
   phone TEXT, address TEXT, sector TEXT, lat REAL, lng REAL, zone_id TEXT, gst TEXT DEFAULT '',
   active INTEGER DEFAULT 1);
@@ -119,7 +122,7 @@ CREATE TABLE IF NOT EXISTS bookings(id INTEGER PRIMARY KEY, code TEXT UNIQUE, ty
   prescription TEXT, parent_id INTEGER, recollect_reason TEXT, refund_status TEXT DEFAULT '',
   refund_amount INTEGER DEFAULT 0, report_token TEXT, track_token TEXT, rider_km REAL DEFAULT 0,
   rider_pay REAL DEFAULT 0, payout_id INTEGER, cash_amount INTEGER DEFAULT 0, cash_settled INTEGER DEFAULT 0,
-  remit_id INTEGER, notes TEXT DEFAULT '', cancel_reason TEXT DEFAULT '');
+  remit_id INTEGER, notes TEXT DEFAULT '', cancel_reason TEXT DEFAULT '', med_order_id INTEGER);
 CREATE INDEX IF NOT EXISTS ix_b_status ON bookings(status);
 CREATE INDEX IF NOT EXISTS ix_b_user ON bookings(user_id);
 CREATE INDEX IF NOT EXISTS ix_b_rider ON bookings(rider_id);
@@ -150,6 +153,26 @@ CREATE TABLE IF NOT EXISTS settlements(id INTEGER PRIMARY KEY, lab_id INTEGER, m
   gross REAL, commission REAL, net REAL, status TEXT, paid_at REAL, ref TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS remittances(id INTEGER PRIMARY KEY, dist_id INTEGER, ts REAL, orders INTEGER,
   cod REAL, fees REAL, net REAL, ref TEXT, admin TEXT);
+CREATE TABLE IF NOT EXISTS mail_log(id INTEGER PRIMARY KEY, ts REAL, to_addr TEXT, subject TEXT, kind TEXT,
+  html TEXT, status TEXT, error TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS med_orders(id INTEGER PRIMARY KEY, code TEXT UNIQUE, user_id INTEGER, member_id INTEGER,
+  patient_name TEXT, address_id INTEGER, addr TEXT, sector TEXT, lat REAL, lng REAL, zone_id TEXT, phone TEXT,
+  dist_id INTEGER, rx TEXT DEFAULT '[]', request TEXT DEFAULT '', items TEXT DEFAULT '[]', subtotal INTEGER DEFAULT 0,
+  discount INTEGER DEFAULT 0, delivery_fee INTEGER DEFAULT 0, total INTEGER DEFAULT 0, status TEXT,
+  pharmacist_note TEXT DEFAULT '', reject_reason TEXT DEFAULT '', pay_method TEXT DEFAULT '',
+  pay_status TEXT DEFAULT '', utr TEXT DEFAULT '', rp_order TEXT DEFAULT '', rp_payment TEXT DEFAULT '',
+  booking_id INTEGER, cold_chain INTEGER DEFAULT 0, created REAL, quoted_at REAL, approved_at REAL,
+  delivered_at REAL, updated REAL);
+CREATE INDEX IF NOT EXISTS ix_mo_user ON med_orders(user_id);
+CREATE INDEX IF NOT EXISTS ix_mo_dist ON med_orders(dist_id, status);
+CREATE TABLE IF NOT EXISTS tickets(id INTEGER PRIMARY KEY, code TEXT UNIQUE, user_id INTEGER, role TEXT,
+  name TEXT, category TEXT, subject TEXT, ref TEXT DEFAULT '', status TEXT DEFAULT 'open', priority TEXT DEFAULT
+  'normal', created REAL, updated REAL, unread_user INTEGER DEFAULT 0, unread_staff INTEGER DEFAULT 1);
+CREATE TABLE IF NOT EXISTS ticket_msgs(id INTEGER PRIMARY KEY, ticket_id INTEGER, ts REAL, by_staff INTEGER,
+  name TEXT, text TEXT, file TEXT DEFAULT '');
+CREATE INDEX IF NOT EXISTS ix_tm_t ON ticket_msgs(ticket_id);
+CREATE TABLE IF NOT EXISTS enquiries(id INTEGER PRIMARY KEY, ts REAL, kind TEXT, name TEXT, phone TEXT,
+  email TEXT, org TEXT DEFAULT '', area TEXT DEFAULT '', message TEXT, status TEXT DEFAULT 'new', note TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, ts REAL, user_id INTEGER, user_name TEXT, action TEXT,
   detail TEXT);
 """
@@ -157,7 +180,13 @@ CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, ts REAL, user_id INTEGE
 TABLES = ["settings", "users", "sessions", "otps", "areas", "territories", "zones", "labs", "clinics", "tests",
           "riders", "rider_apps", "members", "addresses", "distributors", "recipients", "products", "bookings",
           "events", "messages", "alerts", "notifications", "outbox", "coupons", "payouts", "cash_deposits",
-          "settlements", "remittances", "audit"]
+          "settlements", "remittances", "audit", "mail_log", "med_orders", "tickets", "ticket_msgs", "enquiries"]
+
+# Columns added after the first release. migrate() adds any that an older database is missing.
+MIGRATIONS = [("users", "notify_email", "INTEGER DEFAULT 1"), ("users", "deleted", "INTEGER DEFAULT 0"),
+              ("labs", "email", "TEXT DEFAULT ''"), ("distributors", "retail", "INTEGER DEFAULT 0"),
+              ("distributors", "email", "TEXT DEFAULT ''"), ("distributors", "drug_licence", "TEXT DEFAULT ''"),
+              ("bookings", "med_order_id", "INTEGER")]
 
 DEFAULT_SETTINGS = {
     "slot_capacity": "2",        # visits per rider per slot (territory capacity = riders × this)
@@ -174,6 +203,9 @@ DEFAULT_SETTINGS = {
     "per_job_incentive": "15",
     "pickup_fee": "150",         # charged to a lab for each clinic-to-lab pickup
     "wider_fallback": "1",       # after neighbouring territories, try every other free rider before alerting Admin
+    "med_delivery_fee": "40",    # patient medicine orders: flat delivery fee
+    "med_free_above": "499",     # ... free above this order value
+    "reminder_hour": "19",       # IST hour for the evening-before fasting reminder
     "counters_day": "",
 }
 
@@ -199,6 +231,10 @@ def set_setting(key, value):
 def create_schema():
     with LOCK:
         conn.executescript(SCHEMA)
+        for table, col, decl in MIGRATIONS:
+            have = {r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+            if col not in have:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
         conn.commit()
 
 

@@ -13,6 +13,7 @@ from .common import (ACTIVE, day_start, event, flags, get_b, notify, notify_pati
                      today_ist, upd)
 from .db import now, q, setting, x
 from .dispatch import accept_offer, active_jobs, dispatch, finish_job, neighbour_territories
+from .r_meds import med_progress
 from .views import booking_view
 
 router = APIRouter()
@@ -132,7 +133,7 @@ def rider_offer(bid: int, action: str, r=Depends(rider_of)):
 def rider_sos(r=Depends(rider_of)):
     x("INSERT INTO alerts(ts,kind,text,rider_id) VALUES(?,?,?,?)",
       (now(), "sos", f"SOS from {r['name']} at {r['lat']:.4f}, {r['lng']:.4f}", r["id"]))
-    notify_role("admin", "SOS from a rider", f"{r['name']} needs help · open Live operations", "#/admin")
+    notify_role("admin", "SOS from a rider", f"{r['name']} needs help · open Live operations", "#/admin", email=True)
     return {"ok": True}
 
 
@@ -260,6 +261,7 @@ async def job_action(bid: int, req: Request, r=Depends(rider_of)):
                             f"{'; cold box sealed' if b['cold_chain'] else ''}. Out for delivery")
         notify_role("distributor", "Out for delivery", f"{b['code']} picked up by {r['name']}", "#/dist/orders",
                     dist_id=b["dist_id"])
+        med_progress(get_b(bid), "out")
     elif dl and a == "arrive_drop":
         if st != "OUT_FOR_DELIVERY":
             raise HTTPException(400, "Pick up the order first")
@@ -284,6 +286,7 @@ async def job_action(bid: int, req: Request, r=Depends(rider_of)):
         upd(bid, status="DELIVERED", pod_name=name, delivered_at=now(), **kw)
         event(bid, "rider", f"Delivered to {name} with OTP{extra}{'; photo saved' if b['pod_photo'] else ''}")
         finish_job(get_b(bid), r["id"])
+        med_progress(get_b(bid), "delivered")
         notify_role("distributor", "Delivered", f"{b['code']} delivered to {b['drop_name']} ({name}){extra}",
                     "#/dist/orders", dist_id=b["dist_id"])
     elif dl and a == "fail":
@@ -294,8 +297,9 @@ async def job_action(bid: int, req: Request, r=Depends(rider_of)):
             raise HTTPException(400, "Choose why the delivery could not be completed")
         upd(bid, status="FAILED", fail_reason=reason)
         event(bid, "rider", f"Delivery attempt failed: {reason}")
+        med_progress(get_b(bid), "failed")
         notify_role("distributor", "Delivery attempt failed", f"{b['code']} · {reason}", "#/dist/orders",
-                    dist_id=b["dist_id"])
+                    dist_id=b["dist_id"], email=True)
     elif dl and a == "return_start":
         if st != "FAILED":
             raise HTTPException(400, "This step is not available now")
@@ -307,9 +311,10 @@ async def job_action(bid: int, req: Request, r=Depends(rider_of)):
         d = _near(r, b["lat"], b["lng"])
         upd(bid, status="RETURNED", delivered_at=now())
         event(bid, "rider", f"Order returned to the warehouse (geo-check passed, {d:.0f} m)")
+        med_progress(get_b(bid), "returned")
         finish_job(get_b(bid), r["id"])
         notify_role("distributor", "Order returned", f"{b['code']} is back at the warehouse", "#/dist/orders",
-                    dist_id=b["dist_id"])
+                    dist_id=b["dist_id"], email=True)
     else:
         raise HTTPException(400, "Unknown action")
     return booking_view(get_b(bid), "rider")
@@ -364,5 +369,5 @@ async def rider_apply(name: str = Form(...), phone: str = Form(...), skill: str 
     x("INSERT INTO rider_apps(name,phone,skill,vehicle,vehicle_no,area,docs,status,created) VALUES(?,?,?,?,?,?,?,?,?)",
       (name.strip()[:60], phone, skill if skill in ("collector", "transport", "driver") else "collector",
        vehicle[:20], vehicle_no.strip().upper()[:20], area[:60], json.dumps(docs), "pending", now()))
-    notify_role("admin", "New rider application", f"{name.strip()} · {skill} · {area}", "#/admin/riders")
+    notify_role("admin", "New rider application", f"{name.strip()} · {skill} · {area}", "#/admin/riders", email=True)
     return {"ok": True}

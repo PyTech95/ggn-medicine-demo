@@ -3,3 +3,9 @@ __pycache__/
 data/
 .venv/
 .pytest_cache/
+ios/build/
+ios/*.xcodeproj/
+ios/Generated/
+android/.gradle/
+android/app/build/
+.env

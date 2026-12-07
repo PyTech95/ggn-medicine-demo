@@ -3,7 +3,7 @@
 
 function riderNav(on) {
   const a = (h, i, l, k) => `<a href="${h}" class="${k === on ? 'on' : ''}"><span class="i" aria-hidden="true">${i}</span>${l}</a>`;
-  return `<nav class="m-nav">${a('#/r', '☰', 'Jobs', 'jobs')}${a('#/r/earnings', '₹', 'Earnings', 'earn')}${APP || !(S.cfg && S.cfg.demo) ? '' : '<a href="#/"><span class="i">⇄</span>Demo</a>'}</nav>`;
+  return `<nav class="m-nav">${a('#/r', '☰', 'Jobs', 'jobs')}${a('#/r/earnings', '₹', 'Earnings', 'earn')}${a('#/r/help', '?', 'Help', 'help')}${APP || !(S.cfg && S.cfg.demo) ? '' : '<a href="#/"><span class="i">⇄</span>Demo</a>'}</nav>`;
 }
 const sosBtn = '<button class="sos" onclick="sos()">SOS</button>';
 function jobLine(j) {
@@ -220,4 +220,9 @@ function scanQR(targetId) {
     S.qr.start({ facingMode: 'environment' }, { fps: 10, qrbox: 220 }, txt => { const i = document.getElementById(targetId); if (i) i.value = txt.trim(); toast('Scanned ' + txt); closeModal(); }, () => {})
       .catch(() => { toast('Camera not available. Type the ID instead.', 'err'); closeModal(); });
   } catch (e) { toast('Camera not available. Type the ID instead.', 'err'); closeModal(); }
+}
+
+async function riderHelp() {
+  $('#app').innerHTML = mobileShell('Help', 'Payouts, jobs, app problems', '<div id="rh">Loading…</div>', { nav: riderNav('help'), role: 'rider' });
+  helpDesk('#rh', { head: '<div class="card warn"><b>Emergency on a job?</b><p class="small">Use the SOS button on the Jobs screen. Operations is alerted at once with your location.</p></div>' });
 }

@@ -1,0 +1,26 @@
+# Own server (VPS) option: Swansetu + Caddy, which gets and renews the HTTPS certificate by itself.
+#   1. Point the domain's A records (@ and www) to the server's IP.
+#   2. cp .env.example .env and fill it in (DEMO_MODE=0, PUBLIC_URL, APP_SECRET, SMTP_*, ADMIN_*).
+#   3. DOMAIN=swansetu.in docker compose -f deploy/docker-compose.yml up -d --build
+services:
+  app:
+    build: ..
+    env_file: ../.env
+    environment:
+      DATA_DIR: /data
+    volumes:
+      - swansetu-data:/data
+    restart: unless-stopped
+  caddy:
+    image: caddy:2
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN, e.g. swansetu.in}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on: [app]
+    restart: unless-stopped
+volumes:
+  swansetu-data:
+  caddy-data:

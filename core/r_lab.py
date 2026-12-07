@@ -156,7 +156,7 @@ async def lab_reject(bid: int, req: Request, ul=Depends(lab_of)):
     event(nid, "system", f"Free re-collection for {b['code']} ({reason}); waiting for the patient to choose a time")
     notify_patient(get_b(nid), "recollect")
     notify_role("admin", "Sample rejected by lab", f"{b['code']} · {reason} · re-collection {rec['code']} created",
-                "#/admin/bookings")
+                "#/admin/bookings", email=True)
     return {"ok": True, "recollection": rec["code"]}
 
 

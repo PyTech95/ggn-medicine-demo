@@ -241,12 +241,12 @@ def test_zones_plans_split_merge_add():
 
 
 def test_rider_application_and_approval():
-    r = requests.post(B + "/api/rider/apply", data={"name": "Test Rider", "phone": "9811122233", "skill": "collector",
+    r = requests.post(B + "/api/rider/apply", data={"name": "Test Rider", "phone": "7000012345", "skill": "collector",
                                                     "vehicle": "Bike", "area": "Sector 56"},
                       files={"dl": ("dl.jpg", b"\xff\xd8\xff fake", "image/jpeg")})
     assert r.ok, r.text
     apps = call("GET", "/api/admin/riders", ADMIN)["applications"]
-    a = next(x for x in apps if x["phone"] == "9811122233")
+    a = next(x for x in apps if x["phone"] == "7000012345")
     call("POST", f"/api/admin/rider-apps/{a['id']}/approve", ADMIN, json={"territory_id": "T5", "rate": 10})
     assert any(x["name"] == "Test Rider" and x["territory_id"] == "T5" for x in call("GET", "/api/admin/riders", ADMIN)["riders"])
 
@@ -260,3 +260,109 @@ def test_admin_views_and_exports():
         assert r.status_code == 200 and r.text.count("\n") > 1
     assert requests.get(B + "/api/admin/dashboard").status_code == 401
     assert call("GET", "/api/admin/dashboard", PATIENT, ok=False)["error"]
+
+
+PHARMACY = "9810000202"
+
+
+def test_email_login_and_signup():
+    r = call("POST", "/api/auth/request-otp", json={"ident": "ankit.verma@example.com"})
+    assert r["registered"] and r["kind"] == "email" and r["email_to"].endswith("@example.com")
+    v = call("POST", "/api/auth/verify-otp", json={"ident": "ankit.verma@example.com", "otp": r["demo_otp"]})
+    assert v["user"]["phone"] == "9810000001"
+    # a new person signs up with email: the mobile number is required
+    r = call("POST", "/api/auth/request-otp", json={"ident": "new.signup@gmail.com"})
+    assert not r["registered"]
+    bad = call("POST", "/api/auth/verify-otp", ok=False, json={"ident": "new.signup@gmail.com", "otp": r["demo_otp"],
+                                                               "name": "New", "mobile": "9810000001"})
+    assert "already has an account" in bad["error"]
+    r = call("POST", "/api/auth/request-otp", json={"ident": "new.signup@gmail.com"})
+    v = call("POST", "/api/auth/verify-otp", json={"ident": "new.signup@gmail.com", "otp": r["demo_otp"],
+                                                   "name": "New Signup", "mobile": "7311112222"})
+    assert v["user"]["email"] == "new.signup@gmail.com" and v["user"]["phone"] == "7311112222"
+    # SMS is a dummy: logged, never sent
+    call("POST", "/api/auth/request-otp", json={"ident": "9810000002"})
+    log = call("GET", "/api/admin/staff", ADMIN)["outbox"]
+    assert any(o["channel"] == "sms" and o["status"] == "dummy" for o in log)
+    mails = call("GET", "/api/admin/emails", ADMIN)["emails"]
+    assert any(m["kind"] == "otp" for m in mails) and any(m["kind"] == "welcome" for m in mails)
+
+
+def test_patient_medicine_order_end_to_end():
+    home = call("GET", "/api/patient/home", PATIENT)
+    addr = home["addresses"][0]["id"]
+    mo = call("POST", "/api/patient/meds", PATIENT, data={"request": "Pantoprazole 40, 1 strip", "address_id": str(addr)},
+              files=[("files", ("rx.jpg", b"fake", "image/jpeg"))])
+    assert mo["status"] == "RX_REVIEW" and len(mo["rx_urls"]) == 1
+    q = call("POST", f"/api/dist/meds/{mo['id']}/quote", PHARMACY,
+             json={"items": [{"name": "Pantoprazole 40 mg", "pack": "Strip", "qty": 2, "price": 118}], "note": "ok"})
+    assert q["status"] == "QUOTED" and q["subtotal"] == 236 and q["total"] == 236 + 40
+    a = call("POST", f"/api/patient/meds/{mo['id']}/approve", PATIENT, json={"pay_method": "cod"})
+    assert a["status"] == "CONFIRMED" and a["otp"] and a["delivery"]
+    bid = a["booking_id"]
+    b = call("GET", f"/api/bookings/{bid}", ADMIN)
+    assert b["cod_amount"] == 276 and b["subtype"] == "patient"
+    # a logistics rider picks it up at the pharmacy and delivers with the OTP the patient received
+    call("POST", f"/api/admin/bookings/{bid}/assign", ADMIN, json={"rider_id": 6})   # Sunil, logistics rider
+    rider = SUNIL
+    call("POST", f"/api/jobs/{bid}/action", rider, json={"action": "start_trip"})
+    wait_until(lambda: call("GET", f"/api/bookings/{bid}", rider)["rider"]["dist_km"] < 0.1, 120)
+    call("POST", f"/api/jobs/{bid}/action", rider, json={"action": "arrive"})
+    call("POST", f"/api/jobs/{bid}/action", rider, json={"action": "pickup", "packages": 1})
+    assert call("GET", f"/api/patient/meds/{mo['id']}", PATIENT)["status"] == "OUT_FOR_DELIVERY"
+    wait_until(lambda: call("GET", f"/api/bookings/{bid}", rider)["rider"].get("dist_km", 9) < 0.1, 120)
+    call("POST", f"/api/jobs/{bid}/action", rider, json={"action": "arrive_drop"})
+    j = call("POST", f"/api/jobs/{bid}/action", rider, json={"action": "deliver", "otp": a["otp"], "receiver": "Ankit",
+                                                             "cod_collected": True})
+    assert j["status"] == "DELIVERED"
+    got = call("GET", f"/api/patient/meds/{mo['id']}", PATIENT)
+    assert got["status"] == "DELIVERED" and got["pay_status"] == "paid"
+
+
+def test_support_tickets_and_enquiries():
+    t = call("POST", "/api/tickets", PATIENT, json={"category": "Booking", "subject": "Collector was late",
+                                                     "text": "30 minutes late"})
+    assert t["status"] == "open" and t["messages"][0]["text"] == "30 minutes late"
+    r = call("POST", f"/api/tickets/{t['id']}/reply", ADMIN, json={"text": "Sorry, we spoke to him."})
+    assert r["status"] == "answered"
+    mine = call("GET", "/api/tickets", PATIENT)["tickets"]
+    assert any(x["id"] == t["id"] and x["unread_user"] for x in mine)
+    other = call("GET", f"/api/tickets/{t['id']}", DEEPAK, ok=False)
+    assert "not found" in other["error"].lower()
+    e = call("POST", "/api/enquiry", json={"name": "Test Lab", "phone": "9811111111", "kind": "Lab partner",
+                                          "message": "We want to partner"})
+    assert e["ok"]
+    sup = call("GET", "/api/admin/support", ADMIN)
+    assert any(x["name"] == "Test Lab" for x in sup["enquiries"])
+    assert call("POST", "/api/admin/email/test", ADMIN, json={"to": "ops@gmail.com"})["simulated"]
+
+
+def test_account_deletion_and_email_change():
+    r = call("POST", "/api/auth/request-otp", json={"ident": "7322223333", "signup_email": "temp.user@gmail.com"})
+    v = call("POST", "/api/auth/verify-otp", json={"ident": "7322223333", "otp": r["demo_otp"], "name": "Temp",
+                                                   "signup_email": "temp.user@gmail.com"})
+    tok = v["token"]
+    h = {"Authorization": "Bearer " + tok}
+    e = requests.post(B + "/api/me/email", headers=h, json={"email": "temp.two@gmail.com"}).json()
+    u = requests.post(B + "/api/me/email/verify", headers=h, json={"email": "temp.two@gmail.com",
+                                                                    "otp": e["demo_otp"]}).json()
+    assert u["email"] == "temp.two@gmail.com"
+    assert requests.post(B + "/api/me/delete", headers=h, json={"confirm": "no"}).status_code == 400
+    assert requests.post(B + "/api/me/delete", headers=h, json={"confirm": "DELETE"}).ok
+    assert requests.get(B + "/api/me", headers=h).status_code == 401
+    # the number can register again as a fresh account
+    r = call("POST", "/api/auth/request-otp", json={"ident": "7322223333"})
+    assert not r["registered"]
+
+
+def test_public_website_pages():
+    for path in ("/", "/tests", "/tests/full-body-check", "/areas", "/areas/sector-45", "/medicines", "/partners",
+                 "/contact", "/about", "/privacy", "/terms", "/refund-policy", "/delete-account"):
+        r = requests.get(B + path)
+        assert r.status_code == 200 and "<h1" in r.text, path
+    assert requests.get(B + "/tests/no-such-test").status_code == 404
+    sm = requests.get(B + "/sitemap.xml").text
+    assert "/tests/lipid-profile" in sm and "/areas/sector-45" in sm
+    assert requests.get(B + "/?app=patient", allow_redirects=False).headers["location"].startswith("/app?")
+    assert requests.get(B + "/app").ok and requests.get(B + "/sw.js").ok
+    assert '"@type": "FAQPage"' in requests.get(B + "/").text

@@ -64,6 +64,8 @@ LAST = ["Sharma", "Verma", "Gupta", "Malhotra", "Kapoor", "Mehta", "Jain", "Agar
         "Bansal", "Chopra", "Khanna", "Saxena", "Bhatia", "Rao", "Nair", "Iyer", "Sethi"]
 DIST = ("Gurugram Med Distributors", "Plot 88, Sector 34 Industrial Area, Gurugram", "Hero Honda Chowk",
         28.4310, 77.0185, "9810000201", "06AABCG1234F1Z5")
+PHARMACY = ("Swansetu Partner Pharmacy", "SCO 18, Sector 45 Market, Gurugram", "Sector 45", 28.4452, 77.0661,
+            "9810000202", "06AAKCS5521J1Z2", "RLF20HR2024000123")
 RECIPIENTS = [  # name, kind, contact, phone, address, area, lat, lng
     ("Sai Medicos", "Pharmacy", "Ramesh Gupta", "9810000301", "Shop 4, Sector 14 Market", "Sector 14", 28.4702, 77.0450),
     ("Wellness Pharmacy", "Pharmacy", "Anil Kapoor", "9810000302", "SCO 21, Sector 56", "Sector 56", 28.4230, 77.1010),
@@ -142,33 +144,42 @@ def territory_base(tid):
     return geo.hex_center(best["q"], best["r"])
 
 
-def seed(force=False):
-    create_schema()
-    if q("SELECT COUNT(*) AS n FROM users", one=True)["n"] and not force:
+def ensure_admin():
+    """Production bootstrap: the first Super Admin comes from ADMIN_PHONE / ADMIN_EMAIL / ADMIN_NAME."""
+    from . import config as C
+    if not C.ADMIN_PHONE:
         return
-    rng = random.Random(42)
-    t = now()
-    today = today_ist()
+    ph = "".join(ch for ch in C.ADMIN_PHONE if ch.isdigit())[-10:]
+    u = q("SELECT * FROM users WHERE phone=?", (ph,), one=True)
+    if u:
+        if C.ADMIN_EMAIL and not u["email"]:
+            x("UPDATE users SET email=? WHERE id=?", (C.ADMIN_EMAIL, u["id"]))
+        return
+    x("INSERT INTO users(role,name,phone,email,title,staff_role,created) VALUES('admin',?,?,?,'Super Admin','super',?)",
+      (C.ADMIN_NAME, ph, C.ADMIN_EMAIL, now()))
+
+
+def _base(t, today):
     with LOCK:
         for k, v in DEFAULT_SETTINGS.items():
             conn.execute("INSERT OR REPLACE INTO settings VALUES(?,?)", (k, v))
         conn.execute("INSERT OR REPLACE INTO settings VALUES('counters_day',?)", (today.isoformat(),))
         conn.execute("INSERT OR REPLACE INTO settings VALUES('coverage_plan','5')")
         for n, la, ln in AREAS:
-            conn.execute("INSERT INTO areas VALUES(?,?,?)", (n, la, ln))
+            conn.execute("INSERT OR IGNORE INTO areas VALUES(?,?,?)", (n, la, ln))
         for zid, qq, rr, name in geo.ZONE_DEFS:
             la, ln = geo.hex_center(qq, rr)
-            conn.execute("INSERT INTO zones(id,q,r,name,lat,lng,active,created) VALUES(?,?,?,?,?,?,1,?)",
+            conn.execute("INSERT OR IGNORE INTO zones(id,q,r,name,lat,lng,active,created) VALUES(?,?,?,?,?,?,1,?)",
                          (zid, qq, rr, name, la, ln, t))
         conn.commit()
     apply_plan(5, keep_riders=False)
 
+
+def _catalog(rng):
     with LOCK:
-        lab_ids = []
-        for i, (n, s, a, la, ln, com, acc) in enumerate(LABS, 1):
-            _ins("labs", dict(id=i, name=n, sector=s, address=a, lat=la, lng=ln, phone=f"981000010{i}",
+        for i, (n, s_, a, la, ln, com, acc) in enumerate(LABS, 1):
+            _ins("labs", dict(id=i, name=n, sector=s_, address=a, lat=la, lng=ln, phone=f"981000010{i}",
                               commission_pct=com, accreditation=acc))
-            lab_ids.append(i)
             for tn, p, f, sla, cat, tubes in TEST_MENU:
                 price = p + [0, 30, -20][i - 1] if p > 200 else p
                 _ins("tests", dict(lab_id=i, name=tn, price=price, fasting=f, sla_min=sla, category=cat,
@@ -179,6 +190,25 @@ def seed(force=False):
         for c in CLINICS:
             _ins("clinics", dict(name=c[0], sector=c[1], lat=c[2], lng=c[3], phone="98100004" + str(rng.randint(10, 99))))
         conn.commit()
+
+
+def seed(force=False):
+    from . import config as C
+    create_schema()
+    if q("SELECT COUNT(*) AS n FROM zones", one=True)["n"] and not force:
+        ensure_admin()
+        return
+    rng = random.Random(42)
+    t = now()
+    today = today_ist()
+    _base(t, today)
+    if not C.DEMO_MODE and not force:
+        # production: coverage, zones and (optionally) the sample catalogue; no demo people, riders or history
+        if C.SEED_CATALOG:
+            _catalog(rng)
+        ensure_admin()
+        return
+    _catalog(rng)
 
     # riders: territory riders wait at the most central zone of their territory
     with LOCK:
@@ -204,17 +234,24 @@ def seed(force=False):
         conn.commit()
 
     with LOCK:
-        _ins("users", dict(role="patient", name="Ankit Verma", phone="9810000001", title="Patient", created=t - 90 * 86400))
+        _ins("users", dict(role="patient", name="Ankit Verma", phone="9810000001", title="Patient",
+                           email="ankit.verma@example.com", created=t - 90 * 86400))
         for i, lab in enumerate(LABS, 1):
             _ins("users", dict(role="lab", name=f"{lab[0]} · Front desk", phone=f"981000010{i}", lab_id=i, title="Lab"))
         _ins("users", dict(role="admin", name="Operations Head", phone="9810000999", title="Super Admin",
-                           staff_role="super"))
+                           staff_role="super", email="ops.head@example.com"))
         _ins("users", dict(role="admin", name="Dispatch Desk", phone="9810000998", title="Operations",
                            staff_role="ops"))
         did = _ins("distributors", dict(name=DIST[0], address=DIST[1], sector=DIST[2], lat=DIST[3], lng=DIST[4],
-                                        phone=DIST[5], gst=DIST[6]))
+                                        phone=DIST[5], gst=DIST[6], email="dispatch@example.com"))
+        # a retail partner pharmacy that fills patients' medicine orders
+        _ins("distributors", dict(name=PHARMACY[0], address=PHARMACY[1], sector=PHARMACY[2], lat=PHARMACY[3],
+                                  lng=PHARMACY[4], phone=PHARMACY[5], gst=PHARMACY[6], retail=1,
+                                  drug_licence=PHARMACY[7], fee_base=40, email="orders.pharmacy@example.com"))
         _ins("users", dict(role="distributor", name="Gurugram Med Distributors · Dispatch", phone="9810000201",
                            dist_id=did, title="Distributor"))
+        _ins("users", dict(role="distributor", name="Swansetu Pharmacy · Counter", phone="9810000202",
+                           dist_id=did + 1, title="Partner pharmacy"))
         for rc in RECIPIENTS:
             z = geo.point_to_hex(rc[6], rc[7])
             zr = q("SELECT id FROM zones WHERE q=? AND r=?", z, one=True)
@@ -255,6 +292,7 @@ def seed(force=False):
 
     _history(rng, patients, did)
     _today(rng, did)
+    _extras(t, did + 1)
 
 
 def _area_name(la, ln):
@@ -606,3 +644,56 @@ def _today(rng, did):
        "pending", t - 5 * 3600))
     x("INSERT INTO alerts(ts,kind,text,booking_id,rider_id) VALUES(?,?,?,?,?)",
       (t - 40 * 60, "rating", f"Low rating 2/5 on an earlier visit in T3 West", None, 3))
+
+
+def _extras(t, pharmacy_id):
+    """Medicine orders, a support ticket and a partner enquiry so the new screens have something to show."""
+    ankit = q("SELECT * FROM users WHERE phone='9810000001'", one=True)
+    neha = q("SELECT * FROM users WHERE phone='9810000002'", one=True)
+    home = q("SELECT * FROM addresses WHERE user_id=? ORDER BY id LIMIT 1", (ankit["id"],), one=True)
+    items = [{"name": "Telmisartan 40 mg", "pack": "Strip of 15", "qty": 2, "price": 145},
+             {"name": "Atorvastatin 10 mg", "pack": "Strip of 15", "qty": 2, "price": 132},
+             {"name": "Vitamin D3 60K", "pack": "Strip of 4", "qty": 1, "price": 96}]
+    sub = sum(i["qty"] * i["price"] for i in items)
+    _ins("med_orders", dict(code="RX-50001", user_id=ankit["id"], patient_name="Sunita Verma", address_id=home["id"],
+                            addr=f"{home['house']}, {home['floor']}, {home['landmark']}, {home['sector']}",
+                            sector=home["sector"], lat=home["lat"], lng=home["lng"], zone_id=home["zone_id"],
+                            phone=ankit["phone"], dist_id=pharmacy_id, rx=json.dumps(["sample-rx"]),
+                            request="Monthly BP and cholesterol medicines for my mother", items=json.dumps(items),
+                            subtotal=sub, delivery_fee=0, total=sub, status="QUOTED",
+                            pharmacist_note="All items in stock. Generic equivalents available on request.",
+                            created=t - 50 * 60, quoted_at=t - 20 * 60, updated=t - 20 * 60))
+    x("INSERT INTO notifications(user_id,ts,title,body,link) VALUES(?,?,?,?,?)",
+      (ankit["id"], t - 20 * 60, "Medicine quote ready", "RX-50001: ₹" + f"{sub:,} for 3 items. Approve to get it "
+                                                           "delivered today.", "#/p/meds"))
+    _ins("med_orders", dict(code="RX-50002", user_id=neha["id"], patient_name=neha["name"], address_id=None,
+                            addr="Flat 1203, Tower B, Sector 43", sector="Sector 43", lat=28.4566, lng=77.0790,
+                            zone_id=None, phone=neha["phone"], dist_id=pharmacy_id, rx=json.dumps(["sample-rx"]),
+                            request="Antibiotic course as per prescription, and paracetamol", status="RX_REVIEW",
+                            created=t - 12 * 60, updated=t - 12 * 60))
+    z = q("SELECT id FROM zones WHERE q=? AND r=?", geo.point_to_hex(28.4566, 77.0790), one=True)
+    x("UPDATE med_orders SET zone_id=? WHERE code='RX-50002'", (z["id"] if z else None,))
+    tid = _ins("tickets", dict(code="TK-1001", user_id=ankit["id"], role="patient", name=ankit["name"],
+                               category="Report", subject="Vitamin D value looks different from last time",
+                               ref="", status="answered", created=t - 26 * 3600, updated=t - 25 * 3600,
+                               unread_user=1, unread_staff=0))
+    x("INSERT INTO ticket_msgs(ticket_id,ts,by_staff,name,text) VALUES(?,?,?,?,?)",
+      (tid, t - 26 * 3600, 0, ankit["name"], "My Vitamin D came 18 this time and 31 in March. Is the sample okay?"))
+    x("INSERT INTO ticket_msgs(ticket_id,ts,by_staff,name,text) VALUES(?,?,?,?,?)",
+      (tid, t - 25 * 3600, 1, "Operations Head", "We checked with the lab: the sample was received within 40 minutes "
+                                                 "and in good condition. Values can drop in winter. Please share the "
+                                                 "report with your doctor; a free re-test is available if they advise."))
+    tid2 = _ins("tickets", dict(code="TK-1002", user_id=q("SELECT id FROM users WHERE phone='9810000014'",
+                                                          one=True)["id"], role="rider", name="Deepak Yadav",
+                                category="Payout", subject="Last week's payout shows 2 jobs less", status="open",
+                                created=t - 3 * 3600, updated=t - 3 * 3600, unread_staff=1))
+    x("INSERT INTO ticket_msgs(ticket_id,ts,by_staff,name,text) VALUES(?,?,?,?,?)",
+      (tid2, t - 3 * 3600, 0, "Deepak Yadav", "I did 34 jobs last week but the payout shows 32. Please check."))
+    _ins("enquiries", dict(ts=t - 5 * 3600, kind="Lab partner", name="Dr. R. Khanna", phone="9810000555",
+                           email="khanna.diagnostics@example.com", org="Khanna Diagnostics, Sector 56",
+                           area="Sector 56", message="NABL lab, 40 tests a day. Interested in home collection riders.",
+                           status="new"))
+    _ins("enquiries", dict(ts=t - 28 * 3600, kind="Corporate health camp", name="Meera Iyer", phone="9810000556",
+                           email="hr@example.com", org="Example Tech Pvt Ltd, Cyber City", area="Cyber City",
+                           message="Annual health check for 120 employees in January.", status="contacted",
+                           note="Call fixed for Monday"))

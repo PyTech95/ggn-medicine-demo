@@ -3,7 +3,7 @@
 
 function patientNav(on) {
   const a = (h, i, l, k) => `<a href="${h}" class="${k === on ? 'on' : ''}"><span class="i" aria-hidden="true">${i}</span>${l}</a>`;
-  return `<nav class="m-nav">${a('#/p', '⌂', 'Home', 'home')}${a('#/p/book', '+', 'Book', 'book')}${a('#/p#reports', '▤', 'Reports', 'rep')}${APP || !(S.cfg && S.cfg.demo) ? '' : '<a href="#/"><span class="i">⇄</span>Demo</a>'}</nav>`;
+  return `<nav class="m-nav">${a('#/p', '⌂', 'Home', 'home')}${a('#/p/book', '+', 'Book', 'book')}${a('#/p/meds', '℞', 'Medicines', 'meds')}${a('#/p#reports', '▤', 'Reports', 'rep')}${a('#/p/help', '?', 'Help', 'help')}</nav>`;
 }
 function bookingCard(b) {
   return `<a class="card bcard" href="#/p/b/${b.id}"><div class="row"><b>${esc(b.code)}</b>${pill(b.status)}</div>
@@ -26,6 +26,7 @@ async function patientHome() {
       <div class="card hero-card"><h3>Home sample collection</h3>
         <p class="small">A trained collector at your door, sample delivered to the lab with a sealed, tracked box. ${covered} zones across ${esc(BRAND().city)}.</p>
         <a class="btn block light" href="#/p/book">Book now</a></div>
+      <a class="card bcard row-card" href="#/p/meds"><span class="ic" aria-hidden="true">℞</span><div class="grow"><b>Order medicines</b><div class="small muted">Upload a prescription, get a quote, delivered in about 2 hours</div></div></a>
       ${recol.map(b => `<div class="card warn mt"><h3>Free re-collection needed</h3><p class="small">${esc(b.lab ? b.lab.name : 'The lab')} could not test the sample for ${esc(b.patient_name)} (${esc(b.recollect_reason || '')}). Choose a time and we will collect again at no cost.</p><a class="btn amber block" href="#/p/b/${b.id}">Choose a time</a></div>`).join('')}
       <div class="sec">Active bookings</div>${active.length ? active.map(bookingCard).join('') : '<div class="card small muted">No active bookings. Tap Book now to schedule a home visit.</div>'}
       <div class="sec" id="reports">Reports</div>
@@ -46,11 +47,137 @@ async function patientHome() {
 async function delMember(id) { if (await confirmBox('Remove family member?', 'Past bookings stay as they are.', 'Remove')) await act(() => api('DELETE', '/api/patient/members/' + id), 'Removed'); }
 async function delAddress(id) { if (await confirmBox('Remove this address?', 'Past bookings keep their address.', 'Remove')) await act(() => api('DELETE', '/api/patient/addresses/' + id), 'Removed'); }
 function profileModal() {
-  modal(`<h3>Your account</h3><label class="f" for="pn">Name</label><input class="in" id="pn" value="${esc(S.user.name)}">
-    <label class="f" for="pe">Email for receipts (optional)</label><input class="in" id="pe" type="email" value="${esc(S.user.email || '')}">
-    <div class="small muted mt">Mobile: ${esc(S.user.phone)}</div>
-    <div class="row mt"><button class="btn ghost" onclick="logout()">Log out</button><button class="btn" id="psave">Save</button></div>`);
-  $('#psave').onclick = async () => { const u = await act(() => api('POST', '/api/me', { name: $('#pn').value, email: $('#pe').value }), 'Saved'); if (u) { setSession(S.token, u); closeModal(); } };
+  const u = S.user;
+  modal(`<div class="row"><h3>Your account</h3><button class="btn sm plain" onclick="closeModal()">Close</button></div>
+    <label class="f" for="pn">Name</label><input class="in" id="pn" value="${esc(u.name)}">
+    <div class="small muted mt">Mobile: <b>${esc(u.phone)}</b></div>
+    <label class="f">Email</label>
+    <div class="row gap start"><div class="grow small">${u.email ? `<b>${esc(u.email)}</b><div class="tiny muted">Login codes, receipts and reports are sent here</div>` : '<span class="muted">No email yet. Add one to get login codes, receipts and reports.</span>'}</div>
+      <button class="btn sm ghost" onclick="emailModal()">${u.email ? 'Change' : 'Add email'}</button></div>
+    <label class="chk mt ${u.notify_email !== 0 ? 'on' : ''}"><input type="checkbox" id="pne" ${u.notify_email !== 0 ? 'checked' : ''}> Email me booking updates, reminders and reports</label>
+    <div class="row mt"><button class="btn ghost" onclick="logout()">Log out</button><button class="btn" id="psave">Save</button></div>
+    <div class="sec">More</div>
+    <a class="btn plain block" href="#/p/help" onclick="closeModal()">Help and support</a>
+    <a class="btn plain block" href="/privacy" target="_blank" rel="noopener">Privacy policy</a>
+    <button class="btn plain block red-t" onclick="deleteAccountModal()">Delete account</button>`);
+  $('#psave').onclick = async () => { const r = await act(() => api('POST', '/api/me', { name: $('#pn').value, notify_email: $('#pne').checked }), 'Saved'); if (r) { setSession(S.token, r); closeModal(); } };
+}
+function emailModal() {
+  modal(`<h3>${S.user.email ? 'Change email' : 'Add your email'}</h3><p class="small muted">We will send a code to confirm it is yours.</p>
+    <div id="emx"><label class="f" for="ne">Email</label><input class="in" id="ne" type="email" autocomplete="email" value="">
+    <div class="row mt"><button class="btn ghost" onclick="profileModal()">Back</button><button class="btn" id="neg">Send code</button></div></div>`);
+  $('#neg').onclick = async () => {
+    const email = $('#ne').value.trim();
+    const r = await act(() => api('POST', '/api/me/email', { email }));
+    if (!r) return;
+    $('#emx').innerHTML = `${r.demo_otp ? `<div class="demo-help">Dummy code: <b>${esc(r.demo_otp)}</b></div>` : ''}<div class="note small">Code sent to ${esc(r.email_to)}.</div>
+      <label class="f" for="neo">Code</label><input class="in big" id="neo" inputmode="numeric" maxlength="6" autocomplete="one-time-code">
+      <div class="row mt"><button class="btn ghost" onclick="emailModal()">Back</button><button class="btn" id="nev">Confirm</button></div>`;
+    $('#neo').focus();
+    $('#nev').onclick = async () => { const u = await act(() => api('POST', '/api/me/email/verify', { email, otp: $('#neo').value }), 'Email confirmed'); if (u) { setSession(S.token, u); profileModal(); } };
+  };
+}
+function deleteAccountModal() {
+  modal(`<h3>Delete your account?</h3>
+    <p class="small">This deletes your name, mobile number, email, family members and addresses, and logs you out everywhere. Upcoming bookings are cancelled and paid ones refunded.</p>
+    <p class="small muted">Lab reports and invoices are kept without your personal details for the period the law requires.</p>
+    <label class="f" for="dcf">Type DELETE to confirm</label><input class="in" id="dcf" autocomplete="off">
+    <div class="row mt"><button class="btn ghost" onclick="profileModal()">Keep my account</button><button class="btn red" id="dgo">Delete account</button></div>`);
+  $('#dgo').onclick = async () => {
+    if (await act(() => api('POST', '/api/me/delete', { confirm: $('#dcf').value }), 'Your account is deleted')) {
+      STORE.removeItem('ggn_token'); STORE.removeItem('ggn_user'); S.token = null; S.user = null; closeModal(); location.hash = '#/';
+    }
+  };
+}
+
+/* ---------------------------------------------------------------- medicines */
+async function patientMeds() {
+  $('#app').innerHTML = mobileShell('Medicines', 'From partner pharmacies, delivered with OTP', '<div id="pm">Loading…</div>', { nav: patientNav('meds'), role: 'patient' });
+  every(8000, async () => {
+    const d = await api('GET', '/api/patient/meds').catch(() => null);
+    if (!d || !$('#pm') || $('#pm').dataset.busy) return;
+    S.meds = d;
+    const open = d.orders.filter(o => !['DELIVERED', 'CANCELLED', 'REJECTED', 'RETURNED'].includes(o.status));
+    const past = d.orders.filter(o => ['DELIVERED', 'CANCELLED', 'REJECTED', 'RETURNED'].includes(o.status));
+    $('#pm').innerHTML = `<div class="card hero-card"><h3>Order medicines</h3><p class="small">Upload the prescription. A licensed pharmacy sends you the price, and a rider brings it, usually within 2 hours. Delivery ${rupee(d.fee)}, free above ${rupee(d.free_above)}.</p>
+      <button class="btn block light" onclick="newMedModal()">Upload prescription</button></div>
+      ${open.length ? '<div class="sec">Current orders</div>' + open.map(medCard).join('') : ''}
+      ${past.length ? '<div class="sec">Past orders</div>' + past.map(medCard).join('') : ''}
+      ${!d.orders.length ? '<div class="card small muted mt">No medicine orders yet.</div>' : ''}
+      <p class="tiny muted center mt">Medicines are sold and billed by the partner pharmacy. Schedule H drugs need a valid prescription.</p>`;
+  });
+}
+function medCard(o) {
+  const items = o.items.length ? `<table class="mini">${o.items.map(i => `<tr><td>${esc(i.name)}<div class="tiny muted">${esc(i.pack || '')} × ${i.qty}</div></td><td class="r">${rupee(i.qty * i.price)}</td></tr>`).join('')}
+    ${o.discount ? `<tr><td class="muted">Discount</td><td class="r">−${rupee(o.discount)}</td></tr>` : ''}<tr><td class="muted">Delivery</td><td class="r">${o.delivery_fee ? rupee(o.delivery_fee) : 'Free'}</td></tr>
+    <tr><td><b>Total</b></td><td class="r"><b>${rupee(o.total)}</b></td></tr></table>` : `<div class="small muted mt">${esc(o.request || 'Prescription uploaded')}</div>`;
+  let actn = '';
+  if (o.status === 'QUOTED') actn = `<div class="row gap mt"><button class="btn ghost" onclick="cancelMed(${o.id})">Cancel</button><button class="btn grow" onclick="approveMed(${o.id})">Approve ${rupee(o.total)}</button></div>`;
+  else if (o.status === 'RX_REVIEW') actn = `<div class="small muted mt">${esc(o.pharmacy ? o.pharmacy.name : 'The pharmacy')} is checking your prescription.</div><button class="btn sm plain mt" onclick="cancelMed(${o.id})">Cancel order</button>`;
+  else if (o.otp) actn = `<div class="otp-line mt">Delivery OTP <b>${esc(o.otp)}</b><span class="tiny muted">Share it only when the parcel is in your hands</span></div>${o.rider ? `<div class="small mt">${esc(o.rider.name)} is delivering</div>` : ''}${o.track_url ? `<a class="btn block mt" href="${esc(o.track_url)}" target="_blank" rel="noopener">Track live</a>` : ''}`;
+  else if (o.status === 'REJECTED') actn = `<div class="note small mt">${esc(o.reject_reason)}</div>`;
+  else if (o.status === 'DELIVERED' && o.delivery) actn = `<div class="small muted mt">Delivered to ${esc(o.delivery.pod_name || '')} · ${fmtDT(o.delivered_at)}</div>`;
+  return `<div class="card"><div class="row"><b>${esc(o.code)}</b>${moPill(o.status)}</div>
+    <div class="small muted">${esc(o.patient_name)} · ${esc(o.pharmacy ? o.pharmacy.name : '')} · ${fmtDT(o.created)}</div>
+    ${items}${o.pharmacist_note ? `<div class="tiny muted mt">Pharmacist: ${esc(o.pharmacist_note)}</div>` : ''}${actn}</div>`;
+}
+function newMedModal() {
+  const h = S.home || {};
+  const mems = (h.members || []), adrs = (h.addresses || []).filter(a => a.serviceable && a.serviceable.ok);
+  const go = async () => {
+    const fd = new FormData();
+    [...$('#mrx').files].slice(0, 4).forEach(f => fd.append('files', f));
+    fd.append('request', $('#mrq').value); fd.append('member_id', $('#mmb').value); fd.append('address_id', $('#mad').value);
+    $('#mgo').disabled = true;
+    const r = await act(() => api('POST', '/api/patient/meds', undefined, fd), 'Order sent to the pharmacy');
+    $('#mgo').disabled = false;
+    if (r) { closeModal(); patientMeds(); }
+  };
+  const open = () => {
+    modal(`<h3>Order medicines</h3>
+      <label class="f" for="mrx">Prescription (photo or PDF, up to 4)</label><input class="in" type="file" id="mrx" accept="image/*,.pdf" multiple capture="environment">
+      <label class="f" for="mrq">Or write what you need</label><textarea class="in" id="mrq" rows="3" placeholder="e.g. Telmisartan 40 mg, 2 strips"></textarea>
+      <label class="f" for="mmb">For</label><select class="in" id="mmb">${mems.map(m => `<option value="${m.id}">${esc(m.name)} (${esc(m.relation)})</option>`).join('')}</select>
+      <label class="f" for="mad">Deliver to</label>${adrs.length ? `<select class="in" id="mad">${adrs.map(a => `<option value="${a.id}">${esc(a.label)} · ${esc(a.sector)}</option>`).join('')}</select>` : '<div class="note small">Add a delivery address in our service area first.</div>'}
+      <div class="row mt"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn" id="mgo" ${adrs.length ? '' : 'disabled'}>Send to pharmacy</button></div>
+      ${adrs.length ? '' : '<button class="btn plain block" onclick="addAddressModal(() => { S.home = null; newMedModal(); })">+ Add address</button>'}`);
+    if ($('#mgo')) $('#mgo').onclick = go;
+  };
+  if (!S.home) api('GET', '/api/patient/home').then(d => { S.home = d; newMedModal(); }); else open();
+}
+async function cancelMed(id) { if (await confirmBox('Cancel this order?', 'The pharmacy will stop preparing it.', 'Cancel order')) { await act(() => api('POST', `/api/patient/meds/${id}/cancel`), 'Cancelled'); patientMeds(); } }
+function approveMed(id) {
+  const o = S.meds.orders.find(x => x.id === id);
+  modal(`<h3>Approve ${esc(o.code)}</h3><p class="small">${o.items.length} item(s) from ${esc(o.pharmacy.name)} · total <b>${rupee(o.total)}</b></p>
+    <label class="f">How will you pay?</label>
+    <label class="chk on"><input type="radio" name="mpay" value="online" checked> Pay online now (UPI, card, net banking)</label>
+    <label class="chk"><input type="radio" name="mpay" value="cod"> Cash or UPI to the rider at delivery</label>
+    <div class="row mt"><button class="btn ghost" onclick="closeModal()">Back</button><button class="btn" id="mapp">Confirm order</button></div>`);
+  $$('input[name=mpay]').forEach(r => r.onchange = () => $$('input[name=mpay]').forEach(x => x.parentNode.classList.toggle('on', x.checked)));
+  $('#mapp').onclick = async () => {
+    const pm = $('input[name=mpay]:checked').value;
+    let r;
+    if (pm === 'online' && S.cfg.razorpay_key) {
+      r = await act(() => api('POST', `/api/patient/meds/${id}/approve`, { pay_method: 'online' }));
+      if (!r || !r.rp_order) return;
+      await loadScript('https://checkout.razorpay.com/v1/checkout.js');
+      new Razorpay({ key: r.rp_key, order_id: r.rp_order, amount: r.amount * 100, currency: 'INR', name: BRAND().name, description: o.code,
+        prefill: { contact: S.user.phone, email: S.user.email || '' }, theme: { color: '#0E5E6F' },
+        handler: async res => { if (await act(() => api('POST', `/api/patient/meds/${id}/approve`, { pay_method: 'online', ...res }), 'Paid. Your order is confirmed')) { closeModal(); patientMeds(); } } }).open();
+      return;
+    }
+    if (pm === 'online') {   // demo gateway
+      if (!await confirmBox('Demo payment', `Pay ${rupee(o.total)} with the demo gateway? No money moves.`, 'Pay')) return;
+      r = await act(() => api('POST', `/api/patient/meds/${id}/approve`, { pay_method: 'online', result: 'success' }), 'Paid. Your order is confirmed');
+    } else r = await act(() => api('POST', `/api/patient/meds/${id}/approve`, { pay_method: 'cod' }), 'Order confirmed');
+    if (r) { closeModal(); patientMeds(); }
+  };
+}
+
+/* ---------------------------------------------------------------- help */
+async function patientHelp() {
+  $('#app').innerHTML = mobileShell('Help', 'We reply here and by email', '<div id="ph-help">Loading…</div>', { nav: patientNav('help'), role: 'patient' });
+  helpDesk('#ph-help');
 }
 function addMemberModal(after) {
   modal(`<h3>Add family member</h3>
@@ -109,13 +236,22 @@ function wizStep(n, title, body, canNext, nextLabel = 'Next') {
     ${body}<div class="row mt2 wz-foot"><button class="btn ghost" onclick="wizBack()" ${n === 1 ? 'disabled' : ''}>Back</button>
     <button class="btn green" onclick="wizNext()" ${canNext ? '' : 'disabled'}>${esc(nextLabel)}</button></div>`;
 }
-async function bookWizard() {
+async function bookWizard(testId) {
   const home = await api('GET', '/api/patient/home').catch(() => null);
   if (!home) return;
   S.home = home;
   const d0 = S.cfg.today;
-  S.W = S.W && S.W.uid === S.user.id ? S.W : { uid: S.user.id, step: 1, member_id: null, address_id: null, lab_id: null, tests: new Set(), tab: 'pkg', search: '', date: d0, slot: null, main: S.user.phone, alt: '', pay: 'online', coupon: '', disc: 0, rx: null };
+  S.W = S.W && S.W.uid === S.user.id && !testId ? S.W : { uid: S.user.id, step: 1, member_id: null, address_id: null, lab_id: null, tests: new Set(), tab: 'pkg', search: '', date: d0, slot: null, main: S.user.phone, alt: '', pay: 'online', coupon: '', disc: 0, rx: null };
   S.W.step = 1;
+  if (testId) {   // arriving from a test page on the website: pre-select that test at its lab
+    const id = parseInt(testId);
+    for (const l of S.cfg.labs) {
+      const rows = await api('GET', `/api/labs/${l.id}/tests`).catch(() => []);
+      const t = rows.find(r => r.id === id);
+      if (t) { S.W.lab_id = l.id; S.W.tests = new Set([id]); S.W.tab = t.is_package ? 'pkg' : 'tests'; S.W.testRows = rows; S.W.testLab = l.id; toast(t.name + ' added. Choose who and where.'); break; }
+    }
+    history.replaceState(null, '', location.pathname + location.search + '#/p/book');
+  }
   $('#app').innerHTML = mobileShell('Book home collection', BRAND().name + ' · ' + BRAND().city, '<div id="wz"></div>', { nav: patientNav('book'), role: 'patient' });
   renderWiz();
 }

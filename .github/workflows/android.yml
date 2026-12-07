@@ -8,6 +8,11 @@ on:
       - 'static/icon.svg'
       - '.github/workflows/android.yml'
   workflow_dispatch:
+    inputs:
+      app_url:
+        description: 'Site the apps open, e.g. https://swansetu.in (leave empty for the demo server)'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -15,6 +20,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      APP_URL: ${{ github.event.inputs.app_url || 'https://swansetu-ggn.onrender.com' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -28,19 +35,33 @@ jobs:
           gradle-version: '8.10.2'
 
       - name: Build Patient and Rider APKs
-        run: gradle -p android assemblePatientDebug assembleRiderDebug --stacktrace
+        run: gradle -p android assemblePatientDebug assembleRiderDebug -PappUrl="$APP_URL" -PversionCode=${{ github.run_number }} --stacktrace
 
-      - name: Collect APKs
+      - name: Signed Play Store bundles (only when the signing secrets are set)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then echo "No signing secrets: skipping Play Store bundles"; exit 0; fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
+          gradle -p android bundlePatientRelease bundleRiderRelease -PappUrl="$APP_URL" -PversionCode=${{ github.run_number }}
+
+      - name: Collect builds
         run: |
           mkdir -p dist
           cp android/app/build/outputs/apk/patient/debug/app-patient-debug.apk dist/Swansetu-Patient.apk
           cp android/app/build/outputs/apk/rider/debug/app-rider-debug.apk dist/Swansetu-Rider.apk
+          cp android/app/build/outputs/bundle/patientRelease/*.aab dist/Swansetu-Patient.aab 2>/dev/null || true
+          cp android/app/build/outputs/bundle/riderRelease/*.aab dist/Swansetu-Rider.aab 2>/dev/null || true
           ls -la dist
 
       - uses: actions/upload-artifact@v4
         with:
-          name: swansetu-apks
-          path: dist/*.apk
+          name: swansetu-android
+          path: dist/*
 
       - uses: softprops/action-gh-release@v2
         with:
@@ -48,6 +69,6 @@ jobs:
           name: Swansetu apps (build ${{ github.run_number }}, ${{ github.ref_name }})
           body: |
             Swansetu (patient) and Swansetu Rider apps for Android 8.0 and newer.
-            They open the live system at https://swansetu-ggn.onrender.com.
+            They open ${{ env.APP_URL }}/app.
             Install by allowing "Install unknown apps" for your browser or file manager.
           files: dist/*.apk

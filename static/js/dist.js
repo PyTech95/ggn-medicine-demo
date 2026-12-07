@@ -1,9 +1,12 @@
 'use strict';
 /* Distributor panel: medicine and supply deliveries through the shared rider network */
-const DIST_TABS = [['', 'Dashboard'], ['orders', 'Orders'], ['new', 'New order'], ['recipients', 'Recipients'], ['products', 'Products'], ['statement', 'COD and statement']];
+const isPharmacy = () => S.user && (S.user.title === 'Partner pharmacy' || (S.dist && S.dist.distributor && S.dist.distributor.retail));
+const DIST_TABS = () => [['', 'Dashboard'], ...(isPharmacy() ? [['meds', 'Patient orders']] : []), ['orders', 'Deliveries'], ['new', 'New order'], ['recipients', 'Recipients'], ['products', 'Products'],
+  ['statement', 'COD and statement'], ['support', 'Support']];
 
 async function distPage(tab = '') {
-  $('#app').innerHTML = deskShell('dist', 'Distributor', DIST_TABS, tab || '', '<div id="dst">Loading…</div>');
+  if (!tab && isPharmacy() && !S.pharmacySeen) { S.pharmacySeen = 1; location.hash = '#/dist/meds'; return; }
+  $('#app').innerHTML = deskShell('dist', isPharmacy() ? 'Partner pharmacy' : 'Distributor', DIST_TABS(), tab || '', '<div id="dst">Loading…</div>');
   refreshBell();
   const load = async () => { const d = await api('GET', '/api/dist/home').catch(() => null); if (d) S.dist = d; return d; };
   if (!tab) {
@@ -35,6 +38,8 @@ async function distPage(tab = '') {
   else if (tab === 'recipients') { await load(); $('#dst').innerHTML = recipientsView(S.dist); }
   else if (tab === 'products') { await load(); $('#dst').innerHTML = productsView(S.dist); }
   else if (tab === 'statement') { await load(); $('#dst').innerHTML = distStatementView(S.dist); }
+  else if (tab === 'support') { $('#dst').innerHTML = '<div class="d-head"><div><h1>Support</h1><div class="muted">Write to the operations team about deliveries, COD or patient orders.</div></div></div><div class="narrow-col" id="dsthelp"></div>'; helpDesk('#dsthelp'); }
+  else if (tab === 'meds') { every(6000, () => { if (!$('#modal').classList.contains('on')) pharmacyOrders(); }); }
 }
 function orderTable(rows) {
   if (!rows.length) return '<div class="pb small muted">No orders here.</div>';
@@ -167,4 +172,67 @@ function distStatementView(d) {
   <div class="panel"><div class="ph">Last 30 days</div><div class="pb"><div class="row"><span>Orders</span><b>${s.rows.length}</b></div><div class="row"><span>Delivered</span><b>${s.rows.filter(r => r.status === 'DELIVERED').length}</b></div>
     <div class="row"><span>Returned</span><b>${s.rows.filter(r => r.status === 'RETURNED').length}</b></div><div class="row"><span>Cold-chain orders</span><b>${s.rows.filter(r => r.cold_chain).length}</b></div>
     <div class="row"><span>Delivery fees</span><b>${rupee(s.rows.reduce((a, r) => a + (r.delivery_fee || 0), 0))}</b></div></div></div></div>`;
+}
+
+
+/* ---------------------------------------------------------------- partner pharmacy: patient medicine orders */
+async function pharmacyOrders() {
+  const d = await api('GET', '/api/dist/meds').catch(() => null);
+  if (!d || !$('#dst')) return;
+  S.pmo = d;
+  const waiting = d.orders.filter(o => o.status === 'RX_REVIEW'), quoted = d.orders.filter(o => o.status === 'QUOTED');
+  const packing = d.orders.filter(o => ['CONFIRMED', 'OUT_FOR_DELIVERY', 'FAILED'].includes(o.status));
+  const done = d.orders.filter(o => ['DELIVERED', 'REJECTED', 'CANCELLED', 'RETURNED'].includes(o.status));
+  const row = o => `<tr class="${o.status === 'RX_REVIEW' ? 'hl-row' : ''}"><td><b>${esc(o.code)}</b><div class="tiny muted">${fmtDT(o.created)}</div></td><td>${esc(o.patient_name)}<div class="tiny muted">${esc(o.sector || '')}</div></td>
+    <td class="small" style="max-width:300px">${o.items.length ? esc(o.items.map(i => i.name + ' × ' + i.qty).join(', ')) : esc(o.request || '')}${o.rx_urls.length ? `<div>${o.rx_urls.map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener">Prescription ${i + 1}</a>`).join(' · ')}</div>` : o.rx_sample ? '<div class="tiny muted">Sample prescription (demo)</div>' : ''}</td>
+    <td class="nowrap">${o.total ? rupee(o.total) : '—'}${o.pay_method ? `<div class="tiny muted">${o.pay_method === 'cod' ? 'Cash on delivery' : 'Paid online'}</div>` : ''}</td>
+    <td>${moPill(o.status)}${o.delivery ? `<div class="tiny muted">${esc(o.delivery.code)}${o.rider ? ' · ' + esc(o.rider.name) : ''}</div>` : ''}</td>
+    <td class="nowrap">${['RX_REVIEW', 'QUOTED'].includes(o.status) ? `<button class="btn sm" onclick="quoteModal(${o.id})">${o.status === 'QUOTED' ? 'Edit quote' : 'Send quote'}</button>` : ''}${o.track_url ? ` <a class="btn sm plain" href="${esc(o.track_url)}" target="_blank" rel="noopener">Track</a>` : ''}</td></tr>`;
+  const table = (rows, empty) => `<div class="scroll-x"><table class="tbl"><thead><tr><th>Order</th><th>Patient</th><th>Prescription / items</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody>${rows.map(row).join('') || `<tr><td colspan="6" class="muted">${empty}</td></tr>`}</tbody></table></div>`;
+  $('#dst').innerHTML = `<div class="d-head"><div><h1>Patient orders</h1><div class="muted">Read the prescription, send a priced quote. When the patient approves, pack it; a rider collects it from you and delivers with OTP.</div></div></div>
+    ${d.retail ? '' : '<div class="note">This account is not set up to receive patient orders. Ask operations to mark it as a partner pharmacy.</div>'}
+    <div class="kpis"><div class="kpi warn"><div class="l">Need a quote</div><div class="v">${waiting.length}</div></div><div class="kpi"><div class="l">Waiting for patient</div><div class="v">${quoted.length}</div></div>
+      <div class="kpi"><div class="l">Pack and hand over</div><div class="v">${packing.length}</div></div><div class="kpi good"><div class="l">Delivered</div><div class="v">${done.filter(o => o.status === 'DELIVERED').length}</div></div></div>
+    <div class="panel"><div class="ph">To do</div>${table([...waiting, ...packing], 'Nothing to do right now.')}</div>
+    <div class="panel mt"><div class="ph">Quoted, waiting for the patient</div>${table(quoted, 'No open quotes.')}</div>
+    <div class="panel mt"><div class="ph">Closed</div>${table(done.slice(0, 30), 'No closed orders yet.')}</div>`;
+}
+function quoteModal(id) {
+  const o = S.pmo.orders.find(x => x.id === id), prods = S.pmo.products || [];
+  const items = o.items.length ? o.items : [{ name: '', pack: '', qty: 1, price: '' }];
+  const line = (i, k) => `<div class="qrow" data-k="${k}"><input class="in" list="qprods" placeholder="Medicine" value="${esc(i.name)}" aria-label="Medicine">
+    <input class="in" placeholder="Pack" value="${esc(i.pack || '')}" aria-label="Pack"><input class="in" type="number" min="1" value="${i.qty}" aria-label="Quantity">
+    <input class="in" type="number" min="0" step="0.5" placeholder="₹ each" value="${i.price}" aria-label="Price each"><label class="tiny"><input type="checkbox" ${i.cold ? 'checked' : ''}> Cold</label>
+    <button class="btn sm plain" onclick="this.parentNode.remove();quoteTotal()" aria-label="Remove">✕</button></div>`;
+  modal(`<div class="row"><h3>Quote for ${esc(o.code)}</h3><button class="btn sm plain" onclick="closeModal()">Close</button></div>
+    <div class="small">${esc(o.patient_name)} · ${esc(o.addr || o.sector || '')}</div>
+    ${o.request ? `<div class="note small mt">Patient wrote: ${esc(o.request)}</div>` : ''}
+    <div class="small mt">${o.rx_urls.map((u, i) => `<a class="btn sm ghost" href="${esc(u)}" target="_blank" rel="noopener">Open prescription ${i + 1}</a>`).join(' ') || (o.rx_sample ? '<span class="muted">Sample prescription (demo data)</span>' : '<span class="muted">No prescription uploaded</span>')}</div>
+    <datalist id="qprods">${prods.map(p => `<option value="${esc(p.name)}">`).join('')}</datalist>
+    <div class="sec">Medicines</div><div id="qlines">${items.map(line).join('')}</div>
+    <button class="btn sm ghost" id="qadd">+ Add medicine</button>
+    <div class="row gap mt"><div class="grow"><label class="f" for="qdisc">Discount ₹</label><input class="in" id="qdisc" type="number" min="0" value="${o.discount || 0}"></div>
+      <div class="grow"><label class="f" for="qnote">Note to the patient</label><input class="in" id="qnote" value="${esc(o.pharmacist_note || '')}" placeholder="e.g. Generic available on request"></div></div>
+    <div class="sumbar mt" id="qsum"></div>
+    <div class="row mt"><button class="btn ghost red-t" id="qrej">Decline order</button><button class="btn" id="qgo">Send quote</button></div>`, { wide: true });
+  $('#qadd').onclick = () => { $('#qlines').insertAdjacentHTML('beforeend', line({ name: '', pack: '', qty: 1, price: '' }, Date.now())); quoteTotal(); };
+  $('#qlines').addEventListener('input', quoteTotal); $('#qdisc').addEventListener('input', quoteTotal);
+  $('#qlines').addEventListener('change', e => {   // fill pack from the product list
+    const r = e.target.closest('.qrow'); if (!r || e.target !== $$('input', r)[0]) return;
+    const p = prods.find(p => p.name === e.target.value); if (p) { if (!$$('input', r)[1].value) $$('input', r)[1].value = p.pack; $$('input', r)[4].checked = !!p.cold_chain; }
+  });
+  quoteTotal();
+  $('#qgo').onclick = async () => {
+    const items = $$('#qlines .qrow').map(r => { const f = $$('input', r); return { name: f[0].value, pack: f[1].value, qty: f[2].value, price: f[3].value, cold: f[4].checked }; });
+    if (await act(() => api('POST', `/api/dist/meds/${id}/quote`, { items, discount: $('#qdisc').value, note: $('#qnote').value }), 'Quote sent to the patient')) { closeModal(); pharmacyOrders(); }
+  };
+  $('#qrej').onclick = async () => {
+    const r = await promptBox('Decline this order', 'Reason the patient will see', { options: ['The prescription is not clear. Please upload a clearer photo.', 'A valid prescription is needed for these medicines.', 'These medicines are out of stock.', 'The prescription has expired.'], yes: 'Decline', cls: 'red' });
+    if (r && await act(() => api('POST', `/api/dist/meds/${id}/reject`, { reason: r }), 'Declined')) pharmacyOrders();
+  };
+}
+function quoteTotal() {
+  const sub = $$('#qlines .qrow').reduce((t, r) => { const f = $$('input', r); return t + (parseFloat(f[2].value) || 0) * (parseFloat(f[3].value) || 0); }, 0);
+  const disc = Math.min(sub, parseFloat($('#qdisc').value) || 0), fee = sub - disc >= S.pmo.free_above ? 0 : S.pmo.fee;
+  $('#qsum').innerHTML = `<span>Medicines ${rupee(sub)}${disc ? ' − ' + rupee(disc) : ''} + delivery ${fee ? rupee(fee) : 'free'}</span><b>${rupee(sub - disc + fee)}</b>`;
 }

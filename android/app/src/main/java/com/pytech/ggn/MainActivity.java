@@ -100,7 +100,7 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setLoadWithOverviewMode(true);
         s.setUseWideViewPort(true);
-        s.setUserAgentString(s.getUserAgentString() + " GGNApp/1.0");
+        s.setUserAgentString(s.getUserAgentString() + " SwansetuApp/3.0");
 
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -108,7 +108,7 @@ public class MainActivity extends Activity {
                 Uri u = request.getUrl();
                 String scheme = u.getScheme();
                 boolean isWeb = "https".equals(scheme) || "http".equals(scheme);
-                if (isWeb && host != null && host.equals(u.getHost())) {
+                if (isWeb && sameSite(u.getHost())) {
                     return false;
                 }
                 try {
@@ -313,6 +313,16 @@ public class MainActivity extends Activity {
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
         web.saveState(outState);
+    }
+
+    /** The app's own site, with or without "www." (e.g. swansetu.in and www.swansetu.in). */
+    private boolean sameSite(String h) {
+        if (h == null || host == null) {
+            return false;
+        }
+        String a = h.startsWith("www.") ? h.substring(4) : h;
+        String b = host.startsWith("www.") ? host.substring(4) : host;
+        return a.equalsIgnoreCase(b);
     }
 
     @Override

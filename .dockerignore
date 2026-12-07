@@ -1,0 +1,7 @@
+.git
+data
+android
+ios
+tests
+**/__pycache__
+.env

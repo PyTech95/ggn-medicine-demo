@@ -18,6 +18,9 @@ from .db import now, x
 
 def _mask(phone):
     p = str(phone or "")
+    if "@" in p:
+        name, _, dom = p.partition("@")
+        return (name[:2] + "***@" + dom) if name else p
     return p[:2] + "******" + p[-2:] if len(p) >= 6 else p
 
 
@@ -60,7 +63,7 @@ def _http(method, url, data=None, headers=None, auth=None, timeout=12):
 def send_otp_sms(phone, otp):
     """Returns True when the SMS was handed to the provider (or simulated in demo mode)."""
     if not C.integrations()["sms"]:
-        log_out("sms", phone, "otp", f"OTP {otp} (simulated, SMS not configured)", "simulated")
+        log_out("sms", phone, "otp", "Login OTP (dummy SMS, not sent)", "dummy")
         return False
     status, res = _http("POST", "https://control.msg91.com/api/v5/flow/", {
         "template_id": C.MSG91_OTP_TEMPLATE, "short_url": "0",
@@ -73,8 +76,8 @@ def send_otp_sms(phone, otp):
 
 def send_sms(phone, kind, text, variables=None):
     """Status SMS. Needs a DLT-approved flow template (MSG91_FLOW_TEMPLATE); otherwise simulated."""
-    if not (C.MSG91_AUTH_KEY and C.MSG91_FLOW_TEMPLATE) or not phone:
-        log_out("sms", phone, kind, text, "simulated")
+    if not (C.SMS_LIVE and C.MSG91_AUTH_KEY and C.MSG91_FLOW_TEMPLATE) or not phone:
+        log_out("sms", phone, kind, text, "dummy")
         return False
     rec = {"mobiles": "91" + phone}
     rec.update(variables or {"var1": text[:30]})

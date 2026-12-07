@@ -221,11 +221,11 @@ function sideGuide(role) {
       'Medicine deliveries: pick up at the warehouse, then deliver with the receiver’s OTP.'],
   };
   const links = [['Patient · Ankit', '9810000001'], ['Rider · Deepak (T4)', '9810000014'], ['Rider · Amit (on a trip)', '9810000011'], ['Rider · Ravi (delivery)', '9810000018'],
-    ['Lab · Partner Lab A', '9810000101'], ['Admin', '9810000999'], ['Distributor', '9810000201']];
+    ['Lab · Partner Lab A', '9810000101'], ['Admin', '9810000999'], ['Distributor', '9810000201'], ['Pharmacy', '9810000202']];
   return `<div class="side-card"><h4>How to demo</h4><ol>${(tips[role] || []).map(t => `<li>${esc(t)}</li>`).join('')}</ol></div>
   <div class="side-card"><h4>Open another role in a new tab</h4>${links.map(([l, p]) => `<div><a href="#/go/${p}" target="_blank" rel="opener">${esc(l)} ↗</a></div>`).join('')}
   <p class="tiny muted mt">Each tab keeps its own login, so you can run every role side by side.</p></div>
-  <div class="side-card tiny muted">Demo data only. Payments, calls and SMS are simulated until the keys are added on the server.</div>`;
+  <div class="side-card tiny muted">Demo data only. Payments and calls are simulated; SMS is dummy; emails appear in Admin → Settings → Email.</div>`;
 }
 function mobileShell(title, sub, body, opts = {}) {
   return `<div class="m-wrap"><div class="m-shell">
@@ -248,8 +248,9 @@ function refreshBell() {
 /* ------------------------------------------------------------ router */
 const routes = [  // functions are looked up when the route runs, so every module can load first
   [/^#?\/?$/, () => landing()], [/^#\/go\/(\d+)$/, p => goLogin(p)], [/^#\/join$/, () => joinRider()],
-  [/^#\/p(?:#reports)?$/, () => patientHome(), 'patient'], [/^#\/p\/book$/, () => bookWizard(), 'patient'], [/^#\/p\/b\/(\d+)$/, id => patientBooking(id), 'patient'],
-  [/^#\/r$/, () => riderHome(), 'rider'], [/^#\/r\/earnings$/, () => riderEarnings(), 'rider'], [/^#\/r\/j\/(\d+)$/, id => riderJob(id), 'rider'],
+  [/^#\/p(?:#reports)?$/, () => patientHome(), 'patient'], [/^#\/p\/book(?:\?test=(\d+))?$/, t => bookWizard(t), 'patient'], [/^#\/p\/b\/(\d+)$/, id => patientBooking(id), 'patient'],
+  [/^#\/p\/meds$/, () => patientMeds(), 'patient'], [/^#\/p\/help$/, () => patientHelp(), 'patient'],
+  [/^#\/r$/, () => riderHome(), 'rider'], [/^#\/r\/earnings$/, () => riderEarnings(), 'rider'], [/^#\/r\/j\/(\d+)$/, id => riderJob(id), 'rider'], [/^#\/r\/help$/, () => riderHelp(), 'rider'],
   [/^#\/lab(?:\/(\w+))?$/, t => labPage(t), 'lab'], [/^#\/admin(?:\/(\w+))?$/, t => adminPage(t), 'admin'], [/^#\/dist(?:\/(\w+))?$/, t => distPage(t), 'distributor'],
 ];
 async function route() {
@@ -301,6 +302,7 @@ async function landing() {
      ${card('9810000999', 'Super Admin', 'Live map with territories, alerts, zones and the 5 → 27 rider plan, bookings, riders, finance, analytics.')}
      ${card('9810000201', 'Distributor', 'Create medicine orders, cold chain and COD, CSV import, recipients, live tracking, proof of delivery, COD statement.')}
      ${card('9810000016', 'Rider app · clinic pickup', 'Logistics rider with packed samples to bring from Clinic B to Partner Lab A.')}
+     ${card('9810000202', 'Partner pharmacy', 'Swansetu Partner Pharmacy: read patients’ prescriptions, send priced quotes, hand over to the rider for OTP delivery.')}
    </div>
    <h2 class="mt2">How a home collection flows</h2>
    <ol class="flow">
@@ -310,19 +312,20 @@ async function landing() {
      <li><b>Lab receipt</b><span>Box QR, rider’s OTP and count match; report uploaded to the patient.</span></li>
      <li><b>Admin in control</b><span>Live alerts, reassignment, payments, payouts and settlements.</span></li>
    </ol>
-   <div class="grid2 mt2"><div class="card"><h3>Log in with a mobile number</h3>
-     <div id="otpbox"><label class="f" for="ph">Mobile number</label><input class="in" id="ph" inputmode="numeric" maxlength="10" placeholder="10-digit mobile number" autocomplete="tel">
+   <div class="grid2 mt2"><div class="card"><h3>Log in with mobile or email</h3>
+     <div id="otpbox"><label class="f" for="ph">Mobile number or email</label><input class="in" id="ph" maxlength="120" placeholder="98xxxxxxxx or name@email.com" autocomplete="username" onkeydown="if(event.key==='Enter')reqOtp()">
      <button class="btn block mt" onclick="reqOtp()">Get OTP</button></div>
-     <p class="tiny muted mt">New numbers are registered as patients. In the demo the OTP is shown on screen instead of SMS.</p></div>
+     <p class="tiny muted mt">New numbers and emails are registered as patients. SMS is a dummy here: the code is shown on screen and sent by email.</p></div>
      <div class="card"><h3>Join as a rider</h3><p class="small muted">Trained phlebotomists and bike riders in ${esc(B.city)} can apply with their documents. The operations team verifies and activates the account.</p><a class="btn ghost" href="#/join">Apply now</a></div></div>
-   <div class="foot">${esc(B.name)} · built by Pytech Digital Private Limited · demo data only; payments, calls and messages are simulated.</div></div>`;
+   <div class="foot">${esc(B.name)} · built by Pytech Digital Private Limited · demo data only; payments and calls are simulated, SMS is dummy, emails are kept in Admin → Settings → Email. · <a href="/">Public website</a></div></div>`;
 }
 function prodLogin() {
   const B = BRAND();
   $('#app').innerHTML = `<div class="m-wrap"><div class="m-shell" style="background:#fff"><div class="app-hero">${LOGO}<h1>${esc(B.name)}</h1><p>${esc(B.tagline)}</p></div>
-    <div class="m-body"><div id="otpbox"><label class="f" for="ph">Mobile number</label><input class="in" id="ph" inputmode="numeric" maxlength="10" placeholder="10-digit mobile number" autocomplete="tel">
+    <div class="m-body"><div id="otpbox"><label class="f" for="ph">Mobile number or email</label><input class="in" id="ph" maxlength="120" placeholder="98xxxxxxxx or name@email.com" autocomplete="username" onkeydown="if(event.key==='Enter')reqOtp()">
     <button class="btn block mt" onclick="reqOtp()">Get OTP</button></div>
-    <p class="tiny muted mt">Patients, riders, labs, distributors and staff all log in with their registered mobile number.</p>
+    <p class="tiny muted mt">Log in with your registered mobile number or email. We send a one-time code to your email.</p>
+    <p class="tiny muted"><a href="/">${esc(B.name)} website</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></p>
     <a class="btn plain block mt" href="#/join">Join as a rider</a></div></div></div>`;
 }
 async function appLogin() {
@@ -334,7 +337,7 @@ async function appLogin() {
     <div class="app-hero ${rider ? 'rider' : ''}">${LOGO}<h1>${esc(B.name)}${rider ? ' Rider' : ''}</h1>
       <p>${rider ? 'Jobs, pickups, deliveries and handovers for the field team.' : 'Home sample collection in ' + esc(B.city) + ', booked in a minute.'}</p></div>
     <div class="m-body">
-      <div id="otpbox"><label class="f" for="ph">Mobile number</label><input class="in" id="ph" inputmode="numeric" maxlength="10" placeholder="10-digit mobile number" autocomplete="tel">
+      <div id="otpbox"><label class="f" for="ph">Mobile number or email</label><input class="in" id="ph" maxlength="120" placeholder="98xxxxxxxx or name@email.com" autocomplete="username" onkeydown="if(event.key==='Enter')reqOtp()">
       <button class="btn block mt ${rider ? 'green' : ''}" onclick="reqOtp()">Get OTP</button></div>
       ${rider ? '<a class="btn plain block mt" href="#/join">New here? Apply to join</a>' : ''}
       ${demos.length ? '<div class="sec">Demo accounts</div>' + demos.map(u => `<button class="card bcard acc" onclick="demoLogin('${u.phone}')"><div class="row"><div><b>${esc(u.name)}</b><div class="small muted">${esc(rider ? (u.title || 'Rider') + (u.territory_id ? ' · ' + u.territory_id : '') : 'Patient')} · ${esc(u.phone)}</div></div><span class="pill teal">Use</span></div></button>`).join('') : ''}
@@ -349,21 +352,42 @@ async function demoLogin(phone) {
   setSession(r.token, r.user); location.hash = HOME[r.user.role];
 }
 function goLogin(phone) { demoLogin(phone); }
-async function reqOtp() {
-  const phone = $('#ph').value.trim();
-  const r = await act(() => api('POST', '/api/auth/request-otp', { phone }));
+async function reqOtp(signup) {
+  const ident = signup ? signup.ident : $('#ph').value.trim();
+  if (!ident) return toast('Enter your mobile number or email', 'err');
+  const body = { ident };
+  if (signup) {
+    if (!$('#nm').value.trim()) return toast('Enter your name', 'err');
+    body.signup_email = $('#em').value.trim();
+    if (!body.signup_email) return toast('Enter your email', 'err');
+  }
+  const r = await act(() => api('POST', '/api/auth/request-otp', body));
   if (!r) return;
-  $('#otpbox').innerHTML = `${r.demo_otp ? `<div class="demo-help">Demo OTP for ${esc(r.phone)}: <b>${esc(r.demo_otp)}</b> (sent by SMS in the live app)</div>` : `<div class="note small">OTP sent to ${esc(r.phone)} by SMS.</div>`}
-    ${r.registered ? '' : '<label class="f" for="nm">Your name</label><input class="in" id="nm" placeholder="Full name" autocomplete="name">'}
-    <label class="f" for="otp">Enter OTP</label><input class="in big" id="otp" inputmode="numeric" maxlength="6" autocomplete="one-time-code">
-    <button class="btn block mt" onclick="verifyOtp('${esc(r.phone)}')">Verify and continue</button>
-    <button class="btn plain block" onclick="route()">Use another number</button>`;
+  if (r.need_email) {   // new mobile number and SMS is dummy: the code goes to an email
+    $('#otpbox').innerHTML = `<div class="note small">Welcome! ${esc(r.ident)} is new here. Tell us your name and email and we will send your login code there.</div>
+      <label class="f" for="nm">Your name</label><input class="in" id="nm" placeholder="Full name" autocomplete="name">
+      <label class="f" for="em">Email</label><input class="in" id="em" type="email" placeholder="name@email.com" autocomplete="email">
+      <button class="btn block mt" id="sgo">Send code</button><button class="btn plain block" onclick="route()">Use another number</button>`;
+    $('#sgo').onclick = () => reqOtp({ ident: r.ident });
+    $('#nm').focus();
+    return;
+  }
+  const name = signup ? $('#nm').value.trim() : '';
+  const where = r.email_to ? `We sent a 6-digit code to <b>${esc(r.email_to)}</b>.` : '';
+  $('#otpbox').innerHTML = `${r.demo_otp ? `<div class="demo-help">Dummy SMS · code for ${esc(r.ident)}: <b>${esc(r.demo_otp)}</b></div>` : ''}
+    ${where ? `<div class="note small">${where} Check spam if you do not see it.</div>` : ''}
+    ${r.registered || signup ? '' : '<label class="f" for="nm">Your name</label><input class="in" id="nm" placeholder="Full name" autocomplete="name">'}
+    ${!r.registered && r.kind === 'email' ? '<label class="f" for="mb">Mobile number</label><input class="in" id="mb" inputmode="numeric" maxlength="10" placeholder="10-digit mobile number" autocomplete="tel">' : ''}
+    <label class="f" for="otp">Enter the code</label><input class="in big" id="otp" inputmode="numeric" maxlength="6" autocomplete="one-time-code" onkeydown="if(event.key==='Enter')$('#vgo').click()">
+    <button class="btn block mt" id="vgo">Verify and continue</button>
+    <button class="btn plain block" onclick="route()">Use another number or email</button>`;
+  $('#vgo').onclick = () => verifyOtp(r.ident, name, signup ? body.signup_email : '');
   $('#otp').focus();
 }
-async function verifyOtp(phone) {
-  const nm = $('#nm');
+async function verifyOtp(ident, name, signupEmail) {
+  const nm = $('#nm'), mb = $('#mb');
   if (nm && !nm.value.trim()) return toast('Enter your name', 'err');
-  const r = await act(() => api('POST', '/api/auth/verify-otp', { phone, otp: $('#otp').value, name: nm ? nm.value : '' }));
+  const r = await act(() => api('POST', '/api/auth/verify-otp', { ident, otp: $('#otp').value, name: nm ? nm.value : name, mobile: mb ? mb.value : '', signup_email: signupEmail || '' }));
   if (!r) return;
   if (APP && r.user.role !== APP) { toast(APP === 'rider' ? 'This number is not registered as a rider' : 'Please use the rider app for this number', 'err'); return; }
   setSession(r.token, r.user); location.hash = HOME[r.user.role];

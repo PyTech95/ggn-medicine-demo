@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 
 from . import config as C
 from . import integrations as I
+from . import mailer
 from .db import now, q, x, update
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -94,15 +95,24 @@ def abs_url(path):
     return (C.PUBLIC_URL + path) if (C.PUBLIC_URL and path) else path
 
 
-# ---- notifications: in-app inbox for every role, plus SMS / WhatsApp to phones when those are live
-def notify(user_id, title, body, link="", sms_phone=None, kind="update"):
+# ---- notifications: in-app inbox for every role, email where the person has one, SMS stays dummy (logged)
+def user_email(user_id):
+    u = q("SELECT email, notify_email, active FROM users WHERE id=?", (user_id,), one=True) if user_id else None
+    return u["email"] if u and u["email"] and u["notify_email"] and u["active"] else ""
+
+
+def notify(user_id, title, body, link="", sms_phone=None, kind="update", email=False):
     if user_id:
         x("INSERT INTO notifications(user_id,ts,title,body,link) VALUES(?,?,?,?,?)", (user_id, now(), title, body, link))
+        if email:
+            to = user_email(user_id)
+            if to:
+                mailer.generic(to, title, body, link)
     if sms_phone:
         I.send_sms(sms_phone, kind, f"{C.BRAND['name']}: {title}. {body}"[:300])
 
 
-def notify_role(role, title, body, link="", lab_id=None, dist_id=None):
+def notify_role(role, title, body, link="", lab_id=None, dist_id=None, email=False):
     sql, args = "SELECT id FROM users WHERE role=? AND active=1", [role]
     if lab_id:
         sql += " AND lab_id=?"
@@ -111,7 +121,10 @@ def notify_role(role, title, body, link="", lab_id=None, dist_id=None):
         sql += " AND dist_id=?"
         args.append(dist_id)
     for u in q(sql, tuple(args)):
-        notify(u["id"], title, body, link)
+        notify(u["id"], title, body, link, email=email)
+    if email and role == "admin":
+        mailer.to_admins(f"{C.BRAND['name']} ops: {title}", title, mailer.para(mailer.esc(body))
+                         + mailer.button("Open admin", mailer.app_link(link)), "admin")
 
 
 def notify_rider(rider_id, title, body, link=""):
@@ -127,13 +140,16 @@ PATIENT_MSG = {
     "arrived": ("Collector has arrived", "{rider} is at your address for {code}."),
     "collected": ("Sample collected", "Box {box} sealed for {code}; on its way to {lab}."),
     "delivered": ("Sample reached the lab", "{lab} received the sample for {code}."),
-    "report": ("Report ready", "The report for {code} is ready to view in the app."),
+    "report": ("Report ready", "The report for {code} is ready. Open it in the app or from the email link."),
     "recollect": ("Sample needs to be collected again", "{lab} could not test the sample for {code}. Choose a "
                                                        "time for a free re-collection."),
     "refunded": ("Refund processed", "{amount} refunded for {code}."),
     "cancelled": ("Booking cancelled", "{code} was cancelled."),
     "payment_ok": ("Payment confirmed", "Payment of {amount} received for {code}."),
 }
+
+
+EMAIL_KEYS = ("confirmed", "assigned", "collected", "report", "recollect", "refunded", "cancelled", "payment_ok")
 
 
 def notify_patient(b, key, **extra):
@@ -146,6 +162,75 @@ def notify_patient(b, key, **extra):
             "Our collector", "box": b.get("box_id") or "", "lab": lab["name"] if lab else "the lab",
             "amount": rupee(b.get("amount"))}
     vals.update(extra)
-    notify(b["user_id"], t, body.format(**vals), f"#/p/b/{b['id']}",
+    text = body.format(**vals)
+    notify(b["user_id"], t, text, f"#/p/b/{b['id']}",
            sms_phone=b.get("contact_main") if key in ("assigned", "en_route", "report", "recollect") else None,
            kind=key)
+    if key in EMAIL_KEYS:
+        try:
+            booking_email(b, key, t, text, lab, rider)
+        except Exception as e:  # an email problem must never break the booking flow
+            print("booking email error:", repr(e))
+
+
+def booking_email(b, key, title, text, lab=None, rider=None):
+    to = user_email(b["user_id"])
+    if not to:
+        return
+    E = mailer
+    try:
+        tests = json.loads(b.get("tests") or "[]")
+    except Exception:
+        tests = []
+    names = ", ".join(t.get("name", "") for t in tests)
+    fasting = any(t.get("fasting") for t in tests)
+    when = ""
+    if b.get("slot_date"):
+        try:
+            when = datetime.strptime(b["slot_date"], "%Y-%m-%d").strftime("%a %d %b %Y") + ", " + (b.get("slot") or "")
+        except ValueError:
+            when = f"{b['slot_date']} {b.get('slot') or ''}"
+    pay = {"online": "Online", "upi_qr": "UPI", "cash": "Cash on collection", "free": "Free re-collection"}.get(
+        b.get("pay_method"), b.get("pay_method") or "")
+    if b.get("pay_status") == "paid":
+        pay += " · paid"
+    summary = E.rows([("Booking", E.esc(b["code"])), ("Patient", E.esc(b.get("patient_name"))),
+                      ("Tests", E.esc(names)), ("Visit", E.esc(when)), ("Lab", E.esc(lab["name"] if lab else "")),
+                      ("Address", E.esc(b.get("addr") or "")), ("Amount", E.esc(rupee(b.get("amount")))),
+                      ("Payment", E.esc(pay))])
+    body, cta = E.para(E.esc(text)), ("Open booking", E.app_link(f"#/p/b/{b['id']}"))
+    if key == "confirmed":
+        body = E.para(f"Your home sample collection is booked for <b>{E.esc(when)}</b>. We will assign a trained "
+                      f"collector and send you their name before the visit.") + summary
+        if fasting:
+            body += E.para("<b>Fasting needed:</b> please do not eat for 10–12 hours before the visit. Water is fine.")
+        if b.get("verify_code"):
+            body += E.para(f"Share this code with the collector when they arrive: <b>{E.esc(b['verify_code'])}</b>")
+        if track_url(b):
+            cta = ("Track your booking", track_url(b))
+    elif key == "assigned":
+        body = E.para(f"<b>{E.esc(rider['name'] if rider else 'Our collector')}</b> will collect the sample for "
+                      f"{E.esc(b['code'])} on {E.esc(when)}. Please keep the patient available at the address.") + summary
+        if track_url(b):
+            cta = ("Track the collector live", track_url(b))
+    elif key == "collected":
+        body = E.para(f"The sample was sealed in box <b>{E.esc(b.get('box_id') or '')}</b> and is on its way to "
+                      f"{E.esc(lab['name'] if lab else 'the lab')}. We will email you when the report is ready.")
+    elif key == "report":
+        body = E.para(f"The report for <b>{E.esc(b.get('patient_name'))}</b> ({E.esc(names)}) is ready.")
+        if report_url(b):
+            cta = ("View report", report_url(b))
+        body += E.para("Please discuss the results with your doctor.", muted=True, small=True)
+    elif key == "payment_ok":
+        body = E.para(f"We received {E.esc(rupee(b.get('amount')))} for {E.esc(b['code'])}. Thank you.") + summary
+        if b.get("track_token"):
+            cta = ("Download receipt", f"/receipt/{b['code']}?k={b['track_token']}")
+    elif key == "recollect":
+        body = E.para(E.esc(text) + " The re-collection is free.")
+    elif key in ("cancelled", "refunded"):
+        body = E.para(E.esc(text)) + summary
+        if key == "cancelled" and b.get("pay_status") == "paid":
+            body += E.para("If you paid online, the refund is processed to the same account within 5–7 working days.",
+                           muted=True, small=True)
+    body += E.button(cta[0], cta[1])
+    E.send(to, f"{title} · {b['code']}", title, body, key, preheader=text)

@@ -1,6 +1,6 @@
 'use strict';
 /* Lab panel */
-const LAB_TABS = [['samples', 'Samples'], ['receive', 'Receive sample'], ['pickups', 'Request pickup'], ['tests', 'Tests and packages'], ['statement', 'Settlement'], ['labels', 'Box labels']];
+const LAB_TABS = [['samples', 'Samples'], ['receive', 'Receive sample'], ['pickups', 'Request pickup'], ['tests', 'Tests and packages'], ['statement', 'Settlement'], ['labels', 'Box labels'], ['support', 'Support']];
 const ACT_LAB = ['BOOKED', 'OFFERED', 'ASSIGNED', 'CONFIRMING', 'CONFIRMED', 'UNREACHABLE', 'EN_ROUTE', 'ARRIVED', 'PAYMENT_PENDING'];
 
 async function labPage(tab = 'samples') {
@@ -12,6 +12,7 @@ async function labPage(tab = 'samples') {
   else if (tab === 'pickups') { await load(); $('#lab').innerHTML = labPickups(S.lab); every(4000, async () => { const d = await load(); if (d && $('#plist')) $('#plist').innerHTML = pickupRows(d); }); }
   else if (tab === 'tests') { await load(); $('#lab').innerHTML = labTests(S.lab); }
   else if (tab === 'statement') { await load(); $('#lab').innerHTML = labStatement(S.lab); }
+  else if (tab === 'support') { $('#lab').innerHTML = '<div class="d-head"><div><h1>Support</h1><div class="muted">Write to the operations team about samples, reports or settlements.</div></div></div><div class="narrow-col" id="labhelp"></div>'; helpDesk('#labhelp'); }
   else if (tab === 'labels') { $('#lab').innerHTML = '<div class="d-head no-print"><div><h1>Box labels</h1><div class="muted">Print and stick one on each sample box. Riders scan these at pickup.</div></div><button class="btn" onclick="print()">Print labels</button></div><div class="labels" id="lbls"></div>'; drawLabels(); }
 }
 function labSamples(d) {

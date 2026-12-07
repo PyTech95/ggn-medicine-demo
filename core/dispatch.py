@@ -7,12 +7,13 @@ Home collection assignment order:
   4. otherwise the booking waits and Admin is alerted to assign it by hand.
 """
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from . import config as C
 from . import geo
-from .common import (ACTIVE, IST, SLOTS, event, flags, get_b, notify_patient, notify_rider, set_flags, today_ist,
-                     upd)
+from . import mailer
+from .common import (ACTIVE, IST, SLOTS, event, flags, get_b, notify, notify_patient, notify_rider, set_flags,
+                     today_ist, upd, user_email)
 from .db import now, q, setting, set_setting, setting_raw, x
 
 RIDER_SPEED_KMH = 25.0
@@ -281,9 +282,45 @@ def reset_daily_counters():
         set_setting("counters_day", d)
 
 
+def evening_reminders():
+    """Once a day after the reminder hour (IST): remind tomorrow's patients, by app and email, about the visit and
+    fasting."""
+    nowi = datetime.now(IST)
+    d = nowi.date().isoformat()
+    if setting_raw("reminder_day") == d or nowi.hour < int(setting("reminder_hour") or 19):
+        return
+    set_setting("reminder_day", d)
+    tomorrow = (nowi.date() + timedelta(days=1)).isoformat()
+    for b in q("SELECT * FROM bookings WHERE type='home' AND slot_date=? AND status NOT IN ('CANCELLED','DELIVERED',"
+               "'REPORT_READY','SAMPLE_REJECTED','RECOLLECT_PENDING','PAYMENT_PENDING')", (tomorrow,)):
+        try:
+            tests = json.loads(b["tests"] or "[]")
+        except Exception:
+            tests = []
+        fasting = any(t.get("fasting") for t in tests)
+        msg = (f"Your home collection {b['code']} is tomorrow, {b['slot']}. "
+               + ("Fasting is needed: do not eat for 10–12 hours before the visit (water is fine)." if fasting
+                  else "No fasting is needed."))
+        notify(b["user_id"], "Visit tomorrow" + (" · fasting needed" if fasting else ""), msg, f"#/p/b/{b['id']}",
+               sms_phone=b["contact_main"], kind="reminder")
+        to = user_email(b["user_id"])
+        if to:
+            E = mailer
+            body = (E.para(f"This is a reminder for your home sample collection <b>tomorrow, {E.esc(b['slot'])}</b> "
+                           f"at {E.esc(b['addr'] or '')}.")
+                    + (E.para("<b>Fasting needed.</b> Please do not eat or drink anything except water for 10–12 hours "
+                              "before the visit. Take your regular medicines only if your doctor has said so.")
+                       if fasting else E.para("No fasting is needed for these tests."))
+                    + E.para("Keep the patient's 4-digit code ready for the collector.", muted=True, small=True)
+                    + E.button("Open booking", E.app_link(f"#/p/b/{b['id']}")))
+            E.send(to, f"Reminder: sample collection tomorrow · {b['code']}", "Your visit is tomorrow", body,
+                   "reminder")
+
+
 def tick():
     t = now()
     reset_daily_counters()
+    evening_reminders()
     mult = setting("sim_speed") if C.DEMO_MODE else 1
     step = RIDER_SPEED_KMH * mult * 2 / 3600.0
     moving = set()

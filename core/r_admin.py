@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 
 from . import config as C
+from . import mailer
 from . import geo
 from . import integrations as I
 from .auth import auth, digits, need, need_staff
@@ -438,6 +439,8 @@ def riders(u=Depends(admin)):
     rs = _riders()
     for r in rs:
         r.update({k: v for k, v in rider_unpaid(r["id"]).items() if k != "rider"})
+        ue = q("SELECT email FROM users WHERE rider_id=?", (r["id"],), one=True)
+        r["email"] = ue["email"] if ue else ""
     apps = q("SELECT * FROM rider_apps ORDER BY created DESC LIMIT 50")
     for a in apps:
         a["docs"] = {k: (file_url(v) if v != "sample" else "sample") for k, v in jl(a["docs"], {}).items()}
@@ -455,6 +458,11 @@ async def save_rider(req: Request, u=Depends(superadmin)):
     if not name or len(phone) != 10:
         raise HTTPException(400, "Name and a 10-digit mobile number are required")
     dup = q("SELECT id, rider_id FROM users WHERE phone=?", (phone,), one=True)
+    email = _email(b)
+    if email:
+        other = q("SELECT rider_id FROM users WHERE lower(email)=? AND deleted=0", (email,), one=True)
+        if other and other["rider_id"] != (int(b["id"]) if b.get("id") else None):
+            raise HTTPException(400, "Another account already uses this email")
     vals = dict(name=name, phone=phone, skill=skill, vehicle=b.get("vehicle") or ("Van" if skill == "driver" else "Bike"),
                 vehicle_no=(b.get("vehicle_no") or "").upper()[:20], pay_type=b.get("pay_type") or "freelancer",
                 rate=float(b.get("rate") or 10), per_job=float(b.get("per_job") or 0),
@@ -463,7 +471,7 @@ async def save_rider(req: Request, u=Depends(superadmin)):
         if dup and dup["rider_id"] != int(b["id"]):
             raise HTTPException(400, "Another account already uses this number")
         x("UPDATE riders SET " + ", ".join(f"{k}=?" for k in vals) + " WHERE id=?", (*vals.values(), b["id"]))
-        x("UPDATE users SET name=?, phone=? WHERE rider_id=?", (name, phone, b["id"]))
+        x("UPDATE users SET name=?, phone=?, email=? WHERE rider_id=?", (name, phone, email, b["id"]))
         rid = int(b["id"])
     else:
         if dup:
@@ -472,9 +480,9 @@ async def save_rider(req: Request, u=Depends(superadmin)):
         rid = x("INSERT INTO riders(" + ",".join(vals) + ",status,lat,lng,last_update,joined,docs,kyc_status) "
                 "VALUES(" + ",".join("?" * len(vals)) + ",'offline',?,?,?,?,'{}','approved')",
                 (*vals.values(), la, ln, now(), now()))
-        x("INSERT INTO users(role,name,phone,rider_id,title,created) VALUES('rider',?,?,?,?,?)",
+        x("INSERT INTO users(role,name,phone,rider_id,title,email,created) VALUES('rider',?,?,?,?,?,?)",
           (name, phone, rid, {"collector": "Trained collector", "transport": "Logistics rider", "driver": "Van driver"}[skill],
-           now()))
+           email, now()))
     if b.get("territory_id") and skill == "collector":
         await territory_update(b["territory_id"], _FakeReq({"rider_id": rid}), u)
     audit(u, "save_rider", f"{name} ({skill})")
@@ -565,17 +573,30 @@ def partners(u=Depends(admin)):
     return {"labs": labs, "clinics": q("SELECT * FROM clinics ORDER BY id"), "distributors": dists}
 
 
-def _ensure_user(role, name, phone, link_col, link_id, title):
+def _email(b, key="email"):
+    e = (b.get(key) or "").strip().lower()[:120]
+    if e and not mailer.valid(e):
+        raise HTTPException(400, f"{e} is not a valid email address")
+    return e
+
+
+def _ensure_user(role, name, phone, link_col, link_id, title, email=""):
     phone = digits(phone)
     if len(phone) != 10:
         return
+    if email:
+        other = q("SELECT id, phone FROM users WHERE lower(email)=? AND deleted=0", (email,), one=True)
+        if other and other["phone"] != phone:
+            raise HTTPException(400, f"{email} is already used by another account")
     ex = q("SELECT * FROM users WHERE phone=?", (phone,), one=True)
     if ex:
         if ex["role"] != role or ex.get(link_col) != link_id:
             raise HTTPException(400, f"{phone} is already used by another account")
+        if email:
+            x("UPDATE users SET email=? WHERE id=?", (email, ex["id"]))
         return
-    x(f"INSERT INTO users(role,name,phone,{link_col},title,created) VALUES(?,?,?,?,?,?)",
-      (role, name, phone, link_id, title, now()))
+    x(f"INSERT INTO users(role,name,phone,{link_col},title,email,created) VALUES(?,?,?,?,?,?,?)",
+      (role, name, phone, link_id, title, email, now()))
 
 
 @router.post("/api/admin/labs")
@@ -586,16 +607,17 @@ async def save_lab(req: Request, u=Depends(superadmin)):
         raise HTTPException(400, "Lab name and map location are required")
     lat, lng = float(b["lat"]), float(b["lng"])
     sec = check_serviceable(lat, lng)["sector"]
+    email = _email(b)
     vals = (name, sec, (b.get("address") or "")[:160], lat, lng, digits(b.get("phone")),
             max(0.0, min(60.0, float(b.get("commission_pct") or 15))), (b.get("accreditation") or "")[:40],
-            1 if b.get("active", 1) else 0)
+            1 if b.get("active", 1) else 0, email)
     if b.get("id"):
         x("UPDATE labs SET name=?, sector=?, address=?, lat=?, lng=?, phone=?, commission_pct=?, accreditation=?, "
-          "active=? WHERE id=?", (*vals, b["id"]))
+          "active=?, email=? WHERE id=?", (*vals, b["id"]))
         lid = int(b["id"])
     else:
-        lid = x("INSERT INTO labs(name,sector,address,lat,lng,phone,commission_pct,accreditation,active) "
-                "VALUES(?,?,?,?,?,?,?,?,?)", vals)
+        lid = x("INSERT INTO labs(name,sector,address,lat,lng,phone,commission_pct,accreditation,active,email) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?)", vals)
         for tn, p, f, sla, cat, tubes in TEST_MENU:
             x("INSERT INTO tests(lab_id,name,price,fasting,sla_min,category,tubes) VALUES(?,?,?,?,?,?,?)",
               (lid, tn, p, f, sla, cat, tubes))
@@ -603,7 +625,7 @@ async def save_lab(req: Request, u=Depends(superadmin)):
             x("INSERT INTO tests(lab_id,name,price,fasting,sla_min,category,is_package,includes,mrp,tubes) "
               "VALUES(?,?,?,?,360,'Package',1,?,?,?)", (lid, pn, price, f, inc, mrp, tubes))
     if b.get("user_phone"):
-        _ensure_user("lab", f"{name} · Front desk", b["user_phone"], "lab_id", lid, "Lab")
+        _ensure_user("lab", f"{name} · Front desk", b["user_phone"], "lab_id", lid, "Lab", email)
     audit(u, "save_lab", name)
     return {"ok": True, "id": lid}
 
@@ -633,18 +655,21 @@ async def save_distributor(req: Request, u=Depends(superadmin)):
         raise HTTPException(400, "Name and warehouse location are required")
     lat, lng = float(b["lat"]), float(b["lng"])
     sec = check_serviceable(lat, lng)["sector"]
+    email = _email(b)
     vals = (name, (b.get("address") or "")[:160], sec, lat, lng, digits(b.get("phone")), (b.get("gst") or "")[:20],
             float(b.get("fee_base") or setting("delivery_base")), float(b.get("fee_per_km") or setting("delivery_per_km")),
-            float(b.get("cold_fee") or setting("delivery_cold_fee")), 1 if b.get("active", 1) else 0)
+            float(b.get("cold_fee") or setting("delivery_cold_fee")), 1 if b.get("active", 1) else 0,
+            1 if b.get("retail") else 0, email, (b.get("drug_licence") or "").strip()[:40])
     if b.get("id"):
         x("UPDATE distributors SET name=?, address=?, sector=?, lat=?, lng=?, phone=?, gst=?, fee_base=?, fee_per_km=?, "
-          "cold_fee=?, active=? WHERE id=?", (*vals, b["id"]))
+          "cold_fee=?, active=?, retail=?, email=?, drug_licence=? WHERE id=?", (*vals, b["id"]))
         did = int(b["id"])
     else:
-        did = x("INSERT INTO distributors(name,address,sector,lat,lng,phone,gst,fee_base,fee_per_km,cold_fee,active) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?)", vals)
+        did = x("INSERT INTO distributors(name,address,sector,lat,lng,phone,gst,fee_base,fee_per_km,cold_fee,active,"
+                "retail,email,drug_licence) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)", vals)
     if b.get("user_phone"):
-        _ensure_user("distributor", f"{name} · Dispatch", b["user_phone"], "dist_id", did, "Distributor")
+        _ensure_user("distributor", f"{name} · {'Counter' if b.get('retail') else 'Dispatch'}", b["user_phone"],
+                     "dist_id", did, "Partner pharmacy" if b.get("retail") else "Distributor", email)
     audit(u, "save_distributor", name)
     return {"ok": True, "id": did}
 
@@ -716,7 +741,7 @@ async def mark_settlement(req: Request, u=Depends(finance_staff)):
        (b.get("ref") or "")[:40]))
     from .common import notify_role
     notify_role("lab", "Settlement paid", f"{st['month']}: {rupee(st['net'])} sent · ref {b.get('ref') or '—'}",
-                "#/lab/statement", lab_id=st["lab"]["id"])
+                "#/lab/statement", lab_id=st["lab"]["id"], email=True)
     audit(u, "settlement", f"lab {st['lab']['id']} {st['month']} {st['net']}")
     return {"ok": True}
 
@@ -774,7 +799,7 @@ async def remit(req: Request, u=Depends(finance_staff)):
       (rid, did))
     from .common import notify_role
     notify_role("distributor", "COD remitted", f"{rupee(st['cod'])} COD − {rupee(st['fees'])} fees = {rupee(st['net'])}",
-                "#/dist/statement", dist_id=did)
+                "#/dist/statement", dist_id=did, email=True)
     audit(u, "remit", f"dist {did} net {st['net']}")
     return {"ok": True}
 
@@ -924,7 +949,8 @@ def export(kind: str, u=Depends(admin), days: int = 30):
 # ------------------------------------------------------------------ staff, audit, messages
 @router.get("/api/admin/staff")
 def staff(u=Depends(admin)):
-    return {"staff": q("SELECT id, name, phone, staff_role, active, created FROM users WHERE role='admin' ORDER BY id"),
+    return {"staff": q("SELECT id, name, phone, email, staff_role, active, created FROM users WHERE role='admin' "
+                       "ORDER BY id"),
             "audit": q("SELECT * FROM audit ORDER BY ts DESC LIMIT 120"),
             "outbox": q("SELECT * FROM outbox ORDER BY ts DESC LIMIT 120"), "me": u}
 
@@ -935,18 +961,23 @@ async def save_staff(req: Request, u=Depends(superadmin)):
     name = (b.get("name") or "").strip()[:60]
     phone = digits(b.get("phone"))
     role = b.get("staff_role") if b.get("staff_role") in ("super", "ops", "finance") else "ops"
+    email = _email(b)
     if not name or len(phone) != 10:
         raise HTTPException(400, "Name and a 10-digit mobile number are required")
+    if email:
+        other = q("SELECT id FROM users WHERE lower(email)=? AND deleted=0", (email,), one=True)
+        if other and other["id"] != int(b.get("id") or 0):
+            raise HTTPException(400, "Another account already uses this email")
     if b.get("id"):
         if int(b["id"]) == u["id"] and role != "super":
             raise HTTPException(400, "You cannot remove your own Super Admin access")
-        x("UPDATE users SET name=?, phone=?, staff_role=?, active=? WHERE id=? AND role='admin'",
-          (name, phone, role, 1 if b.get("active", 1) else 0, b["id"]))
+        x("UPDATE users SET name=?, phone=?, email=?, staff_role=?, active=? WHERE id=? AND role='admin'",
+          (name, phone, email, role, 1 if b.get("active", 1) else 0, b["id"]))
     else:
         if q("SELECT id FROM users WHERE phone=?", (phone,), one=True):
             raise HTTPException(400, "An account with this number already exists")
-        x("INSERT INTO users(role,name,phone,title,staff_role,created) VALUES('admin',?,?,?,?,?)",
-          (name, phone, {"super": "Super Admin", "ops": "Operations", "finance": "Finance"}[role], role, now()))
+        x("INSERT INTO users(role,name,phone,email,title,staff_role,created) VALUES('admin',?,?,?,?,?,?)",
+          (name, phone, email, {"super": "Super Admin", "ops": "Operations", "finance": "Finance"}[role], role, now()))
     audit(u, "staff", f"{name} {role}")
     return {"ok": True}
 
@@ -954,7 +985,7 @@ async def save_staff(req: Request, u=Depends(superadmin)):
 # ------------------------------------------------------------------ settings
 EDITABLE = ["slot_capacity", "offer_window", "geofence_m", "sim_speed", "max_jobs", "collection_fee", "free_above",
             "delivery_base", "delivery_per_km", "delivery_cold_fee", "per_job_incentive", "pickup_fee", "wider_fallback",
-            "sla_minutes"]
+            "sla_minutes", "med_delivery_fee", "med_free_above", "reminder_hour"]
 
 
 @router.post("/api/admin/settings")

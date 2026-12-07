@@ -1,7 +1,35 @@
-# Swansetu · GGN Medicine Delivery System (v2)
+# Swansetu · GGN Medicine Delivery System (v3)
 
-Gurugram's shared network for home sample collection, lab handover and medicine delivery: a patient app, a rider
-app, a lab panel, a distributor panel and a Super Admin panel, all on one live system.
+Gurugram's shared network for home sample collection, lab handover and medicine delivery: a public website, a patient
+app, a rider app, a lab panel, a distributor and pharmacy panel and a Super Admin panel, all on one live system, with
+Android and iPhone apps.
+
+## New in v3
+
+- **Public website** (server-rendered for Google): home page with a live coverage check on the hexagon zone map, the
+  test rate list with tube colours, a page per test and package, a page per area covered, medicine delivery, partners,
+  about, contact, privacy, terms, cancellation and refunds, and account deletion. Sitemap, robots.txt, structured data
+  (MedicalBusiness, FAQ, products with prices, breadcrumbs) and Open Graph tags. The web app moved to `/app`.
+- **Email is live, SMS is dummy.** Login codes, welcome, booking confirmation, collector assigned, sample collected,
+  report ready (with the report link), payment receipt, cancellation and refund, the evening-before fasting reminder,
+  medicine quotes and delivery OTPs, support replies and partner alerts all go by email. SMS is only logged.
+  Admin → Settings → Email shows every email with a preview and has a "send test email" button. Without SMTP
+  settings the emails are kept there marked "simulated".
+- **Login with mobile or email.** New patients give name, email and mobile; codes go to the email. Patients can change
+  and verify their email, turn email updates off, and delete their account (needed for Play Store and App Store).
+- **Medicine orders for patients.** Upload a prescription → the nearest partner pharmacy sends a priced quote → the
+  patient approves and pays online or chooses cash on delivery → a rider delivers with the patient's OTP. Pharmacies
+  get a "Patient orders" screen; Admin sees all orders and can move one to another pharmacy.
+- **Help desk.** Support tickets from patients, riders, labs and distributors with replies by app and email, and the
+  website's contact and partner enquiries, in Admin → Support.
+- **Apps.** The web app works offline-first as a PWA (service worker). Android apps open `<domain>/app`, can be built
+  for any domain from GitHub Actions and as signed Play Store bundles. A new iPhone project (`ios/`) builds the Patient
+  and Rider apps.
+- **Production mode.** `DEMO_MODE=0` starts with zones, territories and the test catalogue only, creates the first
+  Super Admin from `ADMIN_PHONE` / `ADMIN_EMAIL`, and hides demo logins and on-screen codes. A Render blueprint and a
+  Docker + Caddy kit for your own server are included. See [DEPLOY.md](DEPLOY.md).
+
+## From v2
 
 v2 builds on the demo shown to the client (branch `main`, https://ggn-medicine-demo.onrender.com) and completes every
 item that was marked "production build", "Phase 2/3" or "to be confirmed":
@@ -51,8 +79,9 @@ item that was marked "production build", "Phase 2/3" or "to be confirmed":
 
 ## Try it (demo mode)
 
-The home page has one-tap logins for every role. Any other 10-digit number becomes a new patient, and the OTP is shown
-on screen.
+The website is at `/`; the app with one-tap logins for every role is at `/app`. Any other mobile number or email becomes
+a new patient. SMS is a dummy, so the code is shown on screen ("dummy SMS") and the email is kept in Admin → Settings →
+Email.
 
 | Role | Demo login | What to try |
 | --- | --- | --- |
@@ -65,6 +94,7 @@ on screen.
 | Super Admin | Operations Head · 9810000999 | Live map with territories, alerts, Zones and riders plan, finance, analytics. |
 | Operations staff | Dispatch Desk · 9810000998 | Same panel without settings, zones changes or finance actions. |
 | Distributor | 9810000201 | New order, CSV import, live deliveries, failed attempts, COD statement. |
+| Partner pharmacy | 9810000202 | Patient orders: read the prescription, send a quote; Ankit has a quote waiting to approve. |
 
 ## Run locally
 
@@ -73,7 +103,7 @@ pip install -r requirements.txt
 uvicorn app:app --reload
 ```
 
-Open http://localhost:8000. Data is kept in SQLite under `./data` (set `DATA_DIR` to change). It is filled with demo
+Open http://localhost:8000 (website) and http://localhost:8000/app (apps). Data is kept in SQLite under `./data` (set `DATA_DIR` to change). It is filled with demo
 data on first start: 30 days of history plus a live "today". API docs are at `/api/docs`.
 
 Run the end-to-end checks:
@@ -92,7 +122,12 @@ Everything is set with environment variables (Render → Environment). Nothing s
 | `BRAND_NAME`, `BRAND_TAGLINE`, `BRAND_COMPANY`, `SUPPORT_PHONE`, `SUPPORT_EMAIL`, `CODE_PREFIX` | Name and contact details shown everywhere (default "Swansetu"). |
 | `DEMO_MODE` | `1` (default): demo logins, OTP on screen, simulated movement, reset button. `0`: production. |
 | `APP_SECRET` | Long random string; signs private file links and OTP hashes. **Set it in production.** |
-| `PUBLIC_URL` | e.g. `https://swansetu.in`; used in SMS tracking links. |
+| `PUBLIC_URL` | e.g. `https://swansetu.in`; used in email links, tracking links and the sitemap. |
+| `SHOW_DUMMY_OTP` | Show the login code on screen. Defaults to `DEMO_MODE`; keep `0` in production. |
+| `ADMIN_PHONE`, `ADMIN_EMAIL`, `ADMIN_NAME`, `ADMIN_EMAILS` | First Super Admin (created at start-up) and extra addresses for operations alerts. |
+| `SEED_CATALOG` | `1` (default): load the sample labs, tests and packages on an empty production database. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`, `MAIL_REPLY_TO` | Email through any SMTP server. |
+| `SMS_LIVE` | SMS stays dummy unless this is `1` and the MSG91 DLT templates are set. |
 | `DATA_DIR` | Where the database and uploads live; point it at a persistent disk. |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | Live payments. Webhook URL: `/api/webhooks/razorpay` (events `payment.captured`, `order.paid`). |
 | `UPI_VPA`, `UPI_PAYEE` | Makes the UPI QR a real, payable QR to your account. |
@@ -105,15 +140,12 @@ Admin → Settings shows which services are live and which are simulated.
 
 ## Deploy
 
-Render web service, Python:
+Full steps for Render or your own server, the domain records for GoDaddy, email settings and the launch checklist are
+in [DEPLOY.md](DEPLOY.md). All variables are listed in `.env.example`.
 
-- Build command: `pip install -r requirements.txt`
-- Start command: `uvicorn app:app --host 0.0.0.0 --port $PORT`
-
-On the free plan the disk is temporary, so the demo returns to its starting data after a restart. For production use
-a paid instance with a persistent disk mounted at `DATA_DIR` (or a small VPS), set `DEMO_MODE=0` and `APP_SECRET`, and
-add the provider keys. SQLite in WAL mode is enough for one city at this scale. The data layer is in `core/db.py`, so
-moving to PostgreSQL later is contained.
+On the free Render plan the disk is temporary, so the demo returns to its starting data after a restart. Production
+needs a persistent disk mounted at `DATA_DIR`. SQLite in WAL mode is enough for one city at this scale; the data layer
+is in `core/db.py`, so moving to PostgreSQL later is contained.
 
 ## Code layout
 
@@ -124,20 +156,32 @@ core/db.py          SQLite schema, settings, audit
 core/geo.py         hexagon zones, territories, coverage plans (5 / 9 / 14 / 27)
 core/dispatch.py    coverage, slot capacity, zone-first dispatch, simulation, alerts
 core/integrations.py Razorpay, UPI, MSG91, Exotel, WhatsApp (live or simulated)
+core/mailer.py      SMTP email, templates and the mail log
+core/site.py        public website pages, sitemap, robots
+core/r_meds.py      patient medicine orders through partner pharmacies
+core/r_support.py   support tickets, website enquiries, email tools
 core/r_*.py         API for public/auth, patient, rider, lab, distributor, admin
 core/finance.py     lab settlements, rider earnings and cash, distributor COD
 core/seed.py        demo data
-static/js/*.js      front end per role (no build step); charts.js for analytics
+static/js/*.js      front end per role (no build step); charts.js for analytics; support.js help desk
+static/site.*       website styles and script; static/sw.js PWA service worker
 static/track.html   public tracking page
 android/            WebView apps "Swansetu" and "Swansetu Rider" (camera, GPS, uploads)
+ios/                iPhone apps (XcodeGen + WKWebView), built by .github/workflows/ios.yml
+deploy/, Dockerfile Docker + Caddy kit for your own server; render.yaml for Render
 tests/              end-to-end API checks
 ```
 
-## Android apps
+## Mobile apps
 
-`android/` holds two app flavours, **Swansetu** (patients) and **Swansetu Rider**. Both open the live system in app
-mode (`?app=patient` / `?app=rider`) with camera, location and file upload. The GitHub Actions workflow builds both
-APKs on every change under `android/` (branches `main` and `v2`) and publishes them as a GitHub release. To point them
-at your domain, change `appUrl` in `android/app/build.gradle`.
+`android/` holds two app flavours, **Swansetu** (patients) and **Swansetu Rider**. Both open `<site>/app` in app mode
+(`?app=patient` / `?app=rider`) with camera, location and file upload. GitHub Actions builds both APKs on every change
+under `android/` and publishes them as a release. To point them at your domain: Actions → Android APKs → Run workflow,
+with `app_url` set to `https://your-domain`. With the signing secrets set (see DEPLOY.md) it also builds signed `.aab`
+bundles for the Play Store.
+
+`ios/` holds the iPhone apps. Actions → iOS apps builds both for the simulator to check every change. To publish:
+on a Mac, `brew install xcodegen && cd ios && xcodegen`, open `Swansetu.xcodeproj`, set your Apple Team, Archive and
+upload to App Store Connect (an Apple Developer account is needed).
 
 Built by Pytech Digital Private Limited.

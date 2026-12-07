@@ -2,8 +2,12 @@ plugins {
     id 'com.android.application'
 }
 
-// Server the apps open. Change it here (or pass -PappUrl=https://your-domain/) when the domain is ready.
-def demoUrl = project.findProperty('appUrl') ?: 'https://swansetu-ggn.onrender.com/'
+// Server the apps open: pass -PappUrl=https://your-domain.in (GitHub Actions → Run workflow → app_url) when the domain
+// is live. The apps open <appUrl>/app; the website itself stays at the root.
+def baseUrl = ((project.findProperty('appUrl') ?: 'https://swansetu-ggn.onrender.com') as String).replaceAll('/+$', '')
+
+// Play Store signing: set these as environment variables (GitHub secrets) to build a signed release bundle.
+def ks = System.getenv('ANDROID_KEYSTORE_FILE')
 
 android {
     namespace 'com.pytech.ggn'
@@ -12,8 +16,28 @@ android {
     defaultConfig {
         minSdk 26
         targetSdk 35
-        versionCode 2
-        versionName '2.0'
+        versionCode ((project.findProperty('versionCode') ?: '3') as Integer)
+        versionName '3.0'
+    }
+
+    signingConfigs {
+        release {
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('ANDROID_KEY_ALIAS')
+                keyPassword System.getenv('ANDROID_KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (ks) {
+                signingConfig signingConfigs.release
+            }
+        }
     }
 
     buildFeatures {
@@ -25,12 +49,12 @@ android {
         patient {
             dimension 'role'
             applicationId 'com.pytechdigital.swansetu.patient'
-            buildConfigField 'String', 'START_URL', "\"${demoUrl}?app=patient\""
+            buildConfigField 'String', 'START_URL', "\"${baseUrl}/app?app=patient\""
         }
         rider {
             dimension 'role'
             applicationId 'com.pytechdigital.swansetu.rider'
-            buildConfigField 'String', 'START_URL', "\"${demoUrl}?app=rider\""
+            buildConfigField 'String', 'START_URL', "\"${baseUrl}/app?app=rider\""
         }
     }
 

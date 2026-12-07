@@ -1,6 +1,6 @@
 'use strict';
 /* Super Admin panel */
-const ADMIN_TABS_ALL = [['live', 'Live operations'], ['zones', 'Zones and riders plan'], ['bookings', 'Bookings'], ['riders', 'Riders'], ['partners', 'Labs and partners'],
+const ADMIN_TABS_ALL = [['live', 'Live operations'], ['zones', 'Zones and riders plan'], ['bookings', 'Bookings'], ['meds', 'Medicine orders'], ['riders', 'Riders'], ['partners', 'Labs and partners'], ['support', 'Support'],
   ['finance', 'Finance'], ['coupons', 'Coupons'], ['analytics', 'Analytics'], ['staff', 'Staff and logs'], ['settings', 'Settings']];
 const isSuper = () => S.user && S.user.staff_role === 'super';
 const adminTabs = () => ADMIN_TABS_ALL.filter(([k]) => isSuper() || !['settings', 'staff'].includes(k));
@@ -55,7 +55,7 @@ async function adminPage(tab = 'live') {
   $('#app').innerHTML = deskShell('admin', { super: 'Super Admin', ops: 'Operations', finance: 'Finance' }[S.user.staff_role] || 'Admin', adminTabs(), tab, '<div id="adm">Loading…</div>');
   refreshBell();
   ({ live: adminLive, zones: adminZones, bookings: adminBookings, riders: adminRiders, partners: adminPartners, finance: adminFinance, coupons: adminCoupons,
-    analytics: adminAnalytics, staff: adminStaff, settings: adminSettings })[tab]();
+    analytics: adminAnalytics, staff: adminStaff, settings: adminSettings, support: adminSupport, meds: adminMeds })[tab]();
 }
 
 /* ------------------------------------------------------------ live operations */
@@ -307,7 +307,7 @@ async function adminRiders() {
           <td class="small">${r.mins_since >= 5 ? `<span class="pill amber">${r.mins_since} min ago</span>` : 'Just now'}<div class="tiny muted">${r.gps_mode === 'device' ? 'phone GPS' : 'simulated'}</div></td><td>${r.active_jobs}</td><td>${r.jobs_done}</td><td>${r.km_today.toFixed(1)}</td><td>${rupee(r.earn)}</td>
           <td>${rupee(r.earned)}</td><td>${r.cash_in_hand ? `<b>${rupee(r.cash_in_hand)}</b>` : '—'}</td><td>★ ${r.rating}</td>
           <td class="small">${Object.keys(r.docs || {}).length ? `<button class="btn sm plain" onclick='docsModal(${JSON.stringify(r.name)}, ${JSON.stringify(r.docs).replace(/'/g, '&#39;')})'>${Object.keys(r.docs).length} verified</button>` : '—'}</td>
-          <td class="nowrap">${isSuper() ? `<button class="btn sm ghost" onclick='riderModal(${JSON.stringify({ id: r.id, name: r.name, phone: r.phone, skill: r.skill, vehicle: r.vehicle, vehicle_no: r.vehicle_no, pay_type: r.pay_type, rate: r.rate, per_job: r.per_job, territory_id: r.territory_id, can_deliver: r.can_deliver }).replace(/'/g, '&#39;')})'>Edit</button> <button class="btn sm plain" onclick="riderActive(${r.id},false)">Deactivate</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
+          <td class="nowrap">${isSuper() ? `<button class="btn sm ghost" onclick='riderModal(${JSON.stringify({ id: r.id, name: r.name, phone: r.phone, email: r.email, skill: r.skill, vehicle: r.vehicle, vehicle_no: r.vehicle_no, pay_type: r.pay_type, rate: r.rate, per_job: r.per_job, territory_id: r.territory_id, can_deliver: r.can_deliver }).replace(/'/g, '&#39;')})'>Edit</button> <button class="btn sm plain" onclick="riderActive(${r.id},false)">Deactivate</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
         <div class="pb tiny muted">“Last update” older than 5 minutes is shown as a fact, not as negligence: network, phone battery settings or a device problem can cause it.</div></div>
       ${d.inactive.length ? `<div class="panel mt"><div class="ph">Deactivated</div><div class="pb">${d.inactive.map(r => `<span class="chip">${esc(r.name)}<small>${esc(SKILL[r.skill])}</small>${isSuper() ? `<button class="x" title="Reactivate" onclick="riderActive(${r.id},true)">↺</button>` : ''}</span>`).join('')}</div></div>` : ''}`;
   };
@@ -319,6 +319,7 @@ function riderModal(r) {
   const terr = (S.rd ? S.rd.territories : []);
   modal(`<h3>${r.id ? 'Edit rider' : 'Add rider'}</h3>
     <div class="row gap"><div class="grow"><label class="f" for="rn">Name</label><input class="in" id="rn" value="${esc(r.name || '')}"></div><div class="grow"><label class="f" for="rp">Mobile</label><input class="in" id="rp" inputmode="numeric" maxlength="10" value="${esc(r.phone || '')}"></div></div>
+    <label class="f" for="re">Email (login codes are sent here)</label><input class="in" id="re" type="email" value="${esc(r.email || '')}">
     <div class="row gap"><div class="grow"><label class="f" for="rs">Role</label><select class="in" id="rs">${Object.entries(SKILL).map(([k, v]) => `<option value="${k}" ${r.skill === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
       <div class="grow"><label class="f" for="rt">Territory (collectors)</label><select class="in" id="rt"><option value="">None</option>${terr.map(t => `<option value="${t.id}" ${t.id === r.territory_id ? 'selected' : ''}>${esc(t.id)} · ${esc(t.name)}</option>`).join('')}</select></div></div>
     <div class="row gap"><div class="grow"><label class="f" for="rv">Vehicle</label><select class="in" id="rv">${['Bike', 'Scooter', 'Van'].map(v => `<option ${r.vehicle === v ? 'selected' : ''}>${v}</option>`).join('')}</select></div><div class="grow"><label class="f" for="rvn">Vehicle number</label><input class="in" id="rvn" value="${esc(r.vehicle_no || '')}"></div></div>
@@ -327,7 +328,7 @@ function riderModal(r) {
     <label class="chk mt"><input type="checkbox" id="rcd" ${r.can_deliver ? 'checked' : ''}><div>Can also take medicine deliveries when free</div></label>
     <div class="row mt"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn" id="rsave">Save</button></div>`);
   $('#rsave').onclick = async () => {
-    const res = await act(() => api('POST', '/api/admin/riders', { id: r.id, name: $('#rn').value, phone: $('#rp').value, skill: $('#rs').value, territory_id: $('#rt').value, vehicle: $('#rv').value, vehicle_no: $('#rvn').value, pay_type: $('#rpt').value, rate: $('#rr').value, per_job: $('#rj').value, can_deliver: $('#rcd').checked }), 'Saved');
+    const res = await act(() => api('POST', '/api/admin/riders', { id: r.id, name: $('#rn').value, phone: $('#rp').value, email: $('#re').value, skill: $('#rs').value, territory_id: $('#rt').value, vehicle: $('#rv').value, vehicle_no: $('#rvn').value, pay_type: $('#rpt').value, rate: $('#rr').value, per_job: $('#rj').value, can_deliver: $('#rcd').checked }), 'Saved');
     if (res) { closeModal(); route(); }
   };
 }
@@ -355,8 +356,8 @@ async function adminPartners() {
         <td class="small">${l.users.map(u => esc(u.phone)).join(', ') || '—'}</td><td>${l.active ? '<span class="pill green">Active</span>' : '<span class="pill grey">Paused</span>'}</td><td>${isSuper() ? `<button class="btn sm ghost" onclick='labModal(${JSON.stringify(l).replace(/'/g, '&#39;')})'>Edit</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div>
     <div class="grid2 mt"><div class="panel"><div class="ph">Clinic pickup points${isSuper() ? '<button class="btn sm" onclick="clinicModal()">+ Add</button>' : ''}</div><div class="scroll-x"><table class="tbl"><thead><tr><th>Name</th><th>Area</th><th>Phone</th><th></th></tr></thead><tbody>
       ${d.clinics.map(c => `<tr><td><b>${esc(c.name)}</b>${c.active ? '' : ' <span class="pill grey">off</span>'}</td><td>${esc(c.sector)}</td><td class="small">${esc(c.phone || '')}</td><td>${isSuper() ? `<button class="btn sm ghost" onclick='clinicModal(${JSON.stringify(c).replace(/'/g, '&#39;')})'>Edit</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div>
-    <div class="panel"><div class="ph">Distributors${isSuper() ? '<button class="btn sm" onclick="distModal()">+ Add</button>' : ''}</div><div class="scroll-x"><table class="tbl"><thead><tr><th>Name</th><th>Warehouse</th><th>Fees</th><th>30 days</th><th></th></tr></thead><tbody>
-      ${d.distributors.map(x => `<tr><td><b>${esc(x.name)}</b><div class="tiny muted">${esc(x.gst || '')}</div></td><td class="small">${esc(x.sector)}</td><td class="small">${rupee(x.fee_base)} + ${rupee(x.fee_per_km)}/km after 3 km · cold ${rupee(x.cold_fee)}</td><td>${x.month}</td><td>${isSuper() ? `<button class="btn sm ghost" onclick='distModal(${JSON.stringify(x).replace(/'/g, '&#39;')})'>Edit</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div></div>`;
+    <div class="panel"><div class="ph">Distributors and pharmacies${isSuper() ? '<button class="btn sm" onclick="distModal()">+ Add</button>' : ''}</div><div class="scroll-x"><table class="tbl"><thead><tr><th>Name</th><th>Warehouse</th><th>Fees</th><th>30 days</th><th></th></tr></thead><tbody>
+      ${d.distributors.map(x => `<tr><td><b>${esc(x.name)}</b>${x.retail ? ' <span class="pill teal">Pharmacy</span>' : ''}<div class="tiny muted">${esc(x.gst || '')}${x.email ? ' · ' + esc(x.email) : ''}</div></td><td class="small">${esc(x.sector)}</td><td class="small">${rupee(x.fee_base)} + ${rupee(x.fee_per_km)}/km after 3 km · cold ${rupee(x.cold_fee)}</td><td>${x.month}</td><td>${isSuper() ? `<button class="btn sm ghost" onclick='distModal(${JSON.stringify(x).replace(/'/g, '&#39;')})'>Edit</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div></div>`;
 }
 function placeModal(title, fields, r, url, extra = {}) {
   modal(`<h3>${esc(title)}</h3>${fields}<label class="f">Location on map</label><div id="pickmap" class="map" style="height:220px"></div><div id="plc" class="small muted mt">${r.lat ? esc(r.sector || '') : 'Tap the map to drop a pin.'}</div>
@@ -370,9 +371,11 @@ function placeModal(title, fields, r, url, extra = {}) {
   };
 }
 const fld = (k, label, v, attrs = '') => `<label class="f" for="f_${k}">${esc(label)}</label><input class="in" id="f_${k}" data-k="${k}" value="${esc(v ?? '')}" ${attrs}>`;
-function labModal(l) { l = l || { commission_pct: 15, active: 1 }; placeModal(l.id ? 'Edit lab' : 'Add lab', fld('name', 'Lab name', l.name) + fld('address', 'Address', l.address) + `<div class="row gap"><div class="grow">${fld('phone', 'Phone', l.phone)}</div><div class="grow">${fld('accreditation', 'Accreditation', l.accreditation, 'placeholder="NABL"')}</div><div>${fld('commission_pct', 'Commission %', l.commission_pct, 'style="width:100px"')}</div></div>` + (l.id ? '' : fld('user_phone', 'Front-desk login mobile', '', 'inputmode="numeric" maxlength="10"')) + `<label class="chk mt"><input type="checkbox" data-k="active" ${l.active ? 'checked' : ''}><div>Active (shown to patients)</div></label>`, l, '/api/admin/labs'); }
+function labModal(l) { l = l || { commission_pct: 15, active: 1 }; placeModal(l.id ? 'Edit lab' : 'Add lab', fld('name', 'Lab name', l.name) + fld('address', 'Address', l.address) + `<div class="row gap"><div class="grow">${fld('phone', 'Phone', l.phone)}</div><div class="grow">${fld('accreditation', 'Accreditation', l.accreditation, 'placeholder="NABL"')}</div><div>${fld('commission_pct', 'Commission %', l.commission_pct, 'style="width:100px"')}</div></div>` + `<div class="row gap"><div class="grow">${fld('email', 'Email for login codes and alerts', l.email, 'type="email"')}</div>${l.id ? '' : `<div class="grow">${fld('user_phone', 'Front-desk login mobile', '', 'inputmode="numeric" maxlength="10"')}</div>`}</div>` + `<label class="chk mt"><input type="checkbox" data-k="active" ${l.active ? 'checked' : ''}><div>Active (shown to patients)</div></label>`, l, '/api/admin/labs'); }
 function clinicModal(c) { c = c || { active: 1 }; placeModal(c.id ? 'Edit pickup point' : 'Add pickup point', fld('name', 'Name', c.name) + fld('phone', 'Phone', c.phone) + `<label class="chk mt"><input type="checkbox" data-k="active" ${c.active ? 'checked' : ''}><div>Active</div></label>`, c, '/api/admin/clinics'); }
-function distModal(x) { x = x || { fee_base: 60, fee_per_km: 8, cold_fee: 40, active: 1 }; placeModal(x.id ? 'Edit distributor' : 'Add distributor', fld('name', 'Name', x.name) + fld('address', 'Warehouse address', x.address) + `<div class="row gap"><div class="grow">${fld('phone', 'Phone', x.phone)}</div><div class="grow">${fld('gst', 'GST number', x.gst)}</div></div><div class="row gap"><div>${fld('fee_base', 'Base fee ₹', x.fee_base, 'style="width:100px"')}</div><div>${fld('fee_per_km', '₹ per km after 3 km', x.fee_per_km, 'style="width:100px"')}</div><div>${fld('cold_fee', 'Cold-chain fee ₹', x.cold_fee, 'style="width:100px"')}</div></div>` + (x.id ? '' : fld('user_phone', 'Dispatch login mobile', '', 'inputmode="numeric" maxlength="10"')) + `<label class="chk mt"><input type="checkbox" data-k="active" ${x.active ? 'checked' : ''}><div>Active</div></label>`, x, '/api/admin/distributors'); }
+function distModal(x) { x = x || { fee_base: 60, fee_per_km: 8, cold_fee: 40, active: 1 }; placeModal(x.id ? 'Edit distributor' : 'Add distributor', fld('name', 'Name', x.name) + fld('address', 'Warehouse address', x.address) + `<div class="row gap"><div class="grow">${fld('phone', 'Phone', x.phone)}</div><div class="grow">${fld('gst', 'GST number', x.gst)}</div></div><div class="row gap"><div>${fld('fee_base', 'Base fee ₹', x.fee_base, 'style="width:100px"')}</div><div>${fld('fee_per_km', '₹ per km after 3 km', x.fee_per_km, 'style="width:100px"')}</div><div>${fld('cold_fee', 'Cold-chain fee ₹', x.cold_fee, 'style="width:100px"')}</div></div>` + `<div class="row gap"><div class="grow">${fld('email', 'Email for login codes and alerts', x.email, 'type="email"')}</div>${x.id ? '' : `<div class="grow">${fld('user_phone', 'Login mobile', '', 'inputmode="numeric" maxlength="10"')}</div>`}</div>`
+  + `<label class="chk mt"><input type="checkbox" data-k="retail" ${x.retail ? 'checked' : ''}><div>Partner pharmacy: receives patients' prescription orders</div></label>${fld('drug_licence', 'Drug licence number (pharmacies)', x.drug_licence)}`
+  + `<label class="chk mt"><input type="checkbox" data-k="active" ${x.active ? 'checked' : ''}><div>Active</div></label>`, x, '/api/admin/distributors'); }
 
 /* ------------------------------------------------------------ finance */
 async function adminFinance() {
@@ -458,10 +461,10 @@ function toggleTable(id) { $('#' + id).classList.toggle('hide'); $('#' + id + 't
 /* ------------------------------------------------------------ staff, audit and messages */
 async function adminStaff() {
   const d = await act(() => api('GET', '/api/admin/staff')); if (!d) return;
-  $('#adm').innerHTML = `<div class="d-head"><div><h1>Staff and logs</h1><div class="muted">Who can open the admin panel, what they did, and every SMS, WhatsApp message and call the system sent</div></div></div>
+  $('#adm').innerHTML = `<div class="d-head"><div><h1>Staff and logs</h1><div class="muted">Who can open the admin panel, what they did, and every dummy SMS, WhatsApp message and call the system logged. Emails are under Settings → Email.</div></div></div>
     <div class="grid2"><div class="panel"><div class="ph">Admin staff</div><div class="scroll-x"><table class="tbl"><thead><tr><th>Name</th><th>Mobile</th><th>Access</th><th>Status</th></tr></thead><tbody>
-      ${d.staff.map(s => `<tr><td><b>${esc(s.name)}</b></td><td>${esc(s.phone)}</td><td>${esc({ super: 'Super Admin', ops: 'Operations', finance: 'Finance' }[s.staff_role] || s.staff_role)}</td><td>${s.active ? '<span class="pill green">Active</span>' : '<span class="pill grey">Off</span>'}</td></tr>`).join('')}</tbody></table></div>
-      <form class="pb row gap wrap" onsubmit="event.preventDefault();saveStaff()"><input class="in grow" id="sn" placeholder="Name" aria-label="Name"><input class="in" id="sp" placeholder="Mobile" inputmode="numeric" maxlength="10" style="width:130px" aria-label="Mobile">
+      ${d.staff.map(s => `<tr><td><b>${esc(s.name)}</b>${s.email ? `<div class="tiny muted">${esc(s.email)}</div>` : ''}</td><td>${esc(s.phone)}</td><td>${esc({ super: 'Super Admin', ops: 'Operations', finance: 'Finance' }[s.staff_role] || s.staff_role)}</td><td>${s.active ? '<span class="pill green">Active</span>' : '<span class="pill grey">Off</span>'}</td></tr>`).join('')}</tbody></table></div>
+      <form class="pb row gap wrap" onsubmit="event.preventDefault();saveStaff()"><input class="in grow" id="sn" placeholder="Name" aria-label="Name"><input class="in" id="sp" placeholder="Mobile" inputmode="numeric" maxlength="10" style="width:130px" aria-label="Mobile"><input class="in grow" id="se" type="email" placeholder="Email (for login codes)" aria-label="Email">
         <select class="in" id="sr" style="width:150px" aria-label="Access"><option value="ops">Operations</option><option value="finance">Finance</option><option value="super">Super Admin</option></select><button class="btn">Add</button></form>
       <div class="pb tiny muted">Operations: live map, bookings, riders. Finance: payouts, refunds, settlements. Super Admin: everything including zones, settings and staff.</div></div>
     <div class="panel"><div class="ph">Messages and calls sent</div><div class="scroll-x" style="max-height:420px"><table class="tbl"><thead><tr><th>Time</th><th>Channel</th><th>To</th><th>What</th><th>Status</th></tr></thead><tbody>
@@ -469,7 +472,7 @@ async function adminStaff() {
     <div class="panel mt"><div class="ph">Audit log</div><div class="scroll-x" style="max-height:420px"><table class="tbl"><thead><tr><th>Time</th><th>Who</th><th>Action</th><th>Detail</th></tr></thead><tbody>
       ${d.audit.map(a => `<tr><td class="small nowrap">${fmtDT(a.ts)}</td><td>${esc(a.user_name)}</td><td>${esc(a.action)}</td><td class="small">${esc(a.detail)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">No admin actions yet.</td></tr>'}</tbody></table></div></div>`;
 }
-async function saveStaff() { if (await act(() => api('POST', '/api/admin/staff', { name: $('#sn').value, phone: $('#sp').value, staff_role: $('#sr').value }), 'Staff added')) adminStaff(); }
+async function saveStaff() { if (await act(() => api('POST', '/api/admin/staff', { name: $('#sn').value, phone: $('#sp').value, email: $('#se').value, staff_role: $('#sr').value }), 'Staff added')) adminStaff(); }
 
 /* ------------------------------------------------------------ settings */
 async function adminSettings() {
@@ -485,18 +488,22 @@ async function adminSettings() {
       ${S.cfg.demo ? inp('sim_speed', 'Simulation speed (× real time, demo only)') : ''}</div></div>
     <div class="panel"><div class="ph">Fees and pay</div><div class="pb">
       ${inp('collection_fee', 'Home collection fee (₹)')}${inp('free_above', 'Free home collection above (₹)')}${inp('per_job_incentive', 'Default per-job pay for new riders (₹)')}${inp('pickup_fee', 'Clinic pickup fee charged to labs (₹)')}
-      ${inp('delivery_base', 'Medicine delivery base fee (₹, first 3 km)')}${inp('delivery_per_km', 'Delivery fee per km after 3 km (₹)')}${inp('delivery_cold_fee', 'Cold-chain surcharge (₹)')}</div></div>
+      ${inp('delivery_base', 'Distributor delivery base fee (₹, first 3 km)')}${inp('delivery_per_km', 'Delivery fee per km after 3 km (₹)')}${inp('delivery_cold_fee', 'Cold-chain surcharge (₹)')}
+      ${inp('med_delivery_fee', 'Patient medicine order delivery fee (₹)')}${inp('med_free_above', 'Free medicine delivery above (₹)')}${inp('reminder_hour', 'Evening reminder hour (0–23, IST)', 'Patients with a visit tomorrow get a fasting reminder by app and email')}</div></div>
     <div class="panel"><div class="ph">Connected services</div><div class="pb">
       ${live(ig.payments, 'Payment gateway · Razorpay', 'RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET')}${live(ig.upi_qr, 'UPI QR to your bank', 'UPI_VPA')}
-      ${live(ig.sms, 'SMS OTP and updates · MSG91', 'MSG91_AUTH_KEY, MSG91_OTP_TEMPLATE, MSG91_FLOW_TEMPLATE')}${live(ig.calls, 'Masked calls · Exotel', 'EXOTEL_SID, EXOTEL_API_KEY, EXOTEL_API_TOKEN, EXOTEL_CALLER_ID')}
+      ${live(ig.email, 'Email · any SMTP server', 'SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, MAIL_FROM')}
+      <div class="row ig"><div><b>SMS · MSG91</b><div class="tiny muted">Dummy: logged only. SMS_LIVE=1 + DLT templates to switch on</div></div>${ig.sms ? '<span class="pill green">Live</span>' : '<span class="pill grey">Dummy</span>'}</div>${live(ig.calls, 'Masked calls · Exotel', 'EXOTEL_SID, EXOTEL_API_KEY, EXOTEL_API_TOKEN, EXOTEL_CALLER_ID')}
       ${live(ig.whatsapp, 'WhatsApp updates · Meta Cloud API', 'WHATSAPP_TOKEN, WHATSAPP_PHONE_ID')}${live(!ig.demo_mode, 'Production mode', 'DEMO_MODE=0 hides demo logins and on-screen OTPs')}
       <p class="tiny muted mt">Keys are added as environment variables on the server, never in the app. Each service switches from simulated to live as soon as its keys are present.</p></div></div></div>
     <div class="row gap mt"><button class="btn" onclick="saveSettings()">Save settings</button></div>
+    <div class="panel mt" id="emailp"><div class="ph">Email</div><div class="pb muted">Loading…</div></div>
     ${S.cfg.demo ? `<div class="panel mt"><div class="ph">Demo data</div><div class="pb"><p class="small muted">Reset brings back the starting demo: the 5-rider plan, bookings, riders, labs and alerts.</p><button class="btn red" onclick="resetDemo()">Reset demo data</button></div></div>` : ''}`;
+  emailPanel('#emailp');
 }
 async function saveSettings() {
   const settings = {};
-  ['offer_window', 'slot_capacity', 'max_jobs', 'geofence_m', 'sla_minutes', 'sim_speed', 'collection_fee', 'free_above', 'per_job_incentive', 'pickup_fee', 'delivery_base', 'delivery_per_km', 'delivery_cold_fee'].forEach(k => { const el = $('#s_' + k); if (el) settings[k] = el.value; });
+  ['offer_window', 'slot_capacity', 'max_jobs', 'geofence_m', 'sla_minutes', 'sim_speed', 'collection_fee', 'free_above', 'per_job_incentive', 'pickup_fee', 'delivery_base', 'delivery_per_km', 'delivery_cold_fee', 'med_delivery_fee', 'med_free_above', 'reminder_hour'].forEach(k => { const el = $('#s_' + k); if (el) settings[k] = el.value; });
   settings.wider_fallback = $('#s_wider_fallback').checked ? 1 : 0;
   if (await act(() => api('POST', '/api/admin/settings', { settings }), 'Settings saved')) S.cfg = await api('GET', '/api/config');
 }

@@ -11,15 +11,17 @@ from fastapi.responses import FileResponse, HTMLResponse
 from . import config as C
 from . import geo
 from . import integrations as I
-from .auth import auth, digits, new_session, request_otp, verify_otp
+from . import mailer
+from .auth import (auth, confirm_email_change, digits, new_session, request_email_change, request_otp, user_by_email,
+                   verify_otp)
 from .common import SLOTS, fmt_ts, get_b, notify_patient, rupee, sign, today_ist, upd, event
-from .db import jl, now, q, setting, x
+from .db import audit, jl, now, q, setting, x
 from .dispatch import check_serviceable, dispatch, slot_availability
 from .views import booking_view
 
 router = APIRouter()
 DEMO_PHONES = ["9810000001", "9810000014", "9810000011", "9810000016", "9810000018", "9810000101", "9810000999",
-               "9810000998", "9810000201", "9810000002"]
+               "9810000998", "9810000201", "9810000202", "9810000002"]
 
 
 @router.get("/healthz")
@@ -66,19 +68,39 @@ async def demo_login(req: Request):
 
 @router.post("/api/auth/request-otp")
 async def r_request_otp(req: Request):
-    return request_otp((await req.json()).get("phone"))
+    b = await req.json()
+    return request_otp(b.get("ident") or b.get("phone") or b.get("email"), b.get("signup_email") or "")
 
 
 @router.post("/api/auth/verify-otp")
 async def r_verify_otp(req: Request):
     body = await req.json()
-    phone = verify_otp(body.get("phone"), body.get("otp"))
-    u = q("SELECT * FROM users WHERE phone=?", (phone,), one=True)
+    ident = body.get("ident") or body.get("phone") or body.get("email")
+    signup_email = (body.get("signup_email") or "").strip().lower()
+    kind, val = verify_otp(ident, body.get("otp"), signup_email)
+    u = q("SELECT * FROM users WHERE phone=?", (val,), one=True) if kind == "phone" else user_by_email(val)
     if not u:
-        name = (body.get("name") or "").strip()[:60] or "New patient"
-        uid = x("INSERT INTO users(role,name,phone,title,created) VALUES('patient',?,?,'Patient',?)", (name, phone, now()))
+        name = (body.get("name") or "").strip()[:60]
+        if not name:
+            raise HTTPException(400, "Enter your name")
+        if kind == "phone":
+            phone, email = val, signup_email
+        else:
+            phone, email = digits(body.get("mobile")), val
+            if len(phone) != 10 or phone[0] not in "6789":
+                raise HTTPException(400, "Enter a valid 10-digit mobile number")
+            if q("SELECT id FROM users WHERE phone=?", (phone,), one=True):
+                raise HTTPException(400, "This mobile number already has an account. Log in with the mobile number.")
+        uid = x("INSERT INTO users(role,name,phone,email,title,created) VALUES('patient',?,?,?,'Patient',?)",
+                (name, phone, email, now()))
         x("INSERT INTO members(user_id,name,relation,age) VALUES(?,?,'Self',NULL)", (uid, name))
         u = q("SELECT * FROM users WHERE id=?", (uid,), one=True)
+        if email:
+            mailer.send(email, f"Welcome to {C.BRAND['name']}", f"Welcome, {name.split(' ')[0]}",
+                        mailer.para(f"Your account is ready. Book a home sample collection anywhere in "
+                                    f"{html.escape(C.BRAND['city'])}, order medicines from partner pharmacies and get "
+                                    f"reports on your phone.")
+                        + mailer.button("Book a test", "/app#/p/book"), "welcome")
     if not u["active"]:
         raise HTTPException(403, "This account is not active. Please contact support.")
     return {"token": new_session(u["id"]), "user": u}
@@ -100,14 +122,65 @@ def me(u=Depends(auth)):
 async def update_me(req: Request, u=Depends(auth)):
     b = await req.json()
     name = (b.get("name") or "").strip()[:60]
-    email = (b.get("email") or "").strip()[:80]
     if name:
-        x("UPDATE users SET name=?, email=? WHERE id=?", (name, email, u["id"]))
+        x("UPDATE users SET name=? WHERE id=?", (name, u["id"]))
         if u["role"] == "patient":
             x("UPDATE members SET name=? WHERE user_id=? AND relation='Self'", (name, u["id"]))
     if b.get("lang") in ("en", "hi"):
         x("UPDATE users SET lang=? WHERE id=?", (b["lang"], u["id"]))
+    if "notify_email" in b:
+        x("UPDATE users SET notify_email=? WHERE id=?", (1 if b.get("notify_email") else 0, u["id"]))
     return q("SELECT * FROM users WHERE id=?", (u["id"],), one=True)
+
+
+@router.post("/api/me/email")
+async def me_email(req: Request, u=Depends(auth)):
+    return request_email_change(u, (await req.json()).get("email"))
+
+
+@router.post("/api/me/email/verify")
+async def me_email_verify(req: Request, u=Depends(auth)):
+    b = await req.json()
+    confirm_email_change(u, b.get("email"), b.get("otp"))
+    return q("SELECT * FROM users WHERE id=?", (u["id"],), one=True)
+
+
+@router.post("/api/me/delete")
+async def delete_me(req: Request, u=Depends(auth)):
+    """Patients can delete their account themselves (Play Store / App Store requirement). Medical records are kept
+    without personal details for the period the law requires; everything that identifies the person is removed."""
+    b = await req.json()
+    if str(b.get("confirm") or "").strip().upper() != "DELETE":
+        raise HTTPException(400, "Type DELETE to confirm")
+    if u["role"] != "patient":
+        raise HTTPException(400, "Staff, rider and partner accounts are closed by the operations team. Please raise "
+                                 "a support ticket.")
+    live = q("SELECT id, status FROM bookings WHERE user_id=? AND type='home' AND status IN "
+             "('EN_ROUTE','ARRIVED','COLLECTED','TO_LAB')", (u["id"],))
+    if live:
+        raise HTTPException(400, "A collector is handling one of your bookings right now. You can delete the account "
+                                 "once it reaches the lab.")
+    for bk in q("SELECT * FROM bookings WHERE user_id=? AND type='home' AND status IN "
+                "('BOOKED','PAYMENT_PENDING','OFFERED','ASSIGNED','RECOLLECT_PENDING')", (u["id"],)):
+        upd(bk["id"], status="CANCELLED", cancel_reason="Account deleted",
+            refund_status="pending" if bk.get("pay_status") == "paid" else bk.get("refund_status") or "")
+        event(bk["id"], "system", "Cancelled because the patient deleted the account")
+    x("UPDATE med_orders SET status='CANCELLED', updated=? WHERE user_id=? AND status IN ('RX_REVIEW','QUOTED')",
+      (now(), u["id"]))
+    tag = f"deleted-{u['id']}-{random.randint(1000, 9999)}"
+    x("UPDATE users SET name='Deleted user', phone=?, email='', active=0, deleted=1 WHERE id=?", (tag, u["id"]))
+    x("UPDATE members SET name='Deleted', age=NULL WHERE user_id=?", (u["id"],))
+    x("UPDATE addresses SET house='', floor='', landmark='', label='Deleted' WHERE user_id=?", (u["id"],))
+    x("UPDATE bookings SET contact_main='', contact_alt='', addr='(deleted)' WHERE user_id=?", (u["id"],))
+    x("DELETE FROM sessions WHERE user_id=?", (u["id"],))
+    x("DELETE FROM notifications WHERE user_id=?", (u["id"],))
+    audit(None, "account_deleted", f"user {u['id']}")
+    if u.get("email"):
+        mailer.send(u["email"], f"Your {C.BRAND['name']} account is deleted", "Your account is deleted",
+                    mailer.para("We have deleted your account and the personal details linked to it. Lab records are "
+                                "kept without your name or contact details for the period the law requires.")
+                    + mailer.para("Thank you for using " + html.escape(C.BRAND["name"]) + ".", muted=True), "account")
+    return {"ok": True}
 
 
 @router.get("/api/serviceable")

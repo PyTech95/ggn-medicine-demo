@@ -1,0 +1,78 @@
+# XcodeGen spec for the Swansetu iPhone apps (Patient and Rider).
+#   brew install xcodegen && cd ios && xcodegen && open Swansetu.xcodeproj
+# Change APP_BASE below (or pass APP_BASE=https://your-domain.in to xcodebuild) when the domain is live.
+name: Swansetu
+options:
+  bundleIdPrefix: com.pytechdigital.swansetu
+  deploymentTarget:
+    iOS: "15.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    APP_BASE: https://swansetu-ggn.onrender.com
+    MARKETING_VERSION: "3.0"
+    CURRENT_PROJECT_VERSION: "3"
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: ""            # your Apple Developer Team ID
+    ENABLE_PREVIEWS: NO
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+targetTemplates:
+  SwansetuApp:
+    type: application
+    platform: iOS
+    sources:
+      - path: Shared
+    scheme: {}
+targets:
+  Patient:
+    templates: [SwansetuApp]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pytechdigital.swansetu.patient
+        PRODUCT_NAME: Swansetu
+        APP_ROLE: patient
+    info:
+      path: Generated/Patient-Info.plist
+      properties:
+        CFBundleDisplayName: Swansetu
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        AppURL: $(APP_BASE)/app?app=$(APP_ROLE)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen:
+          UIColorName: Brand
+        UIStatusBarStyle: UIStatusBarStyleLightContent
+        UIViewControllerBasedStatusBarAppearance: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        ITSAppUsesNonExemptEncryption: false
+        NSCameraUsageDescription: The camera scans sample-box QR codes and takes photos of prescriptions and deliveries.
+        NSPhotoLibraryUsageDescription: Choose a prescription or report photo to upload.
+        NSLocationWhenInUseUsageDescription: Your location pins the collection address and, for riders, shows operations where you are on a job.
+        LSApplicationQueriesSchemes: [tel, mailto, upi, phonepe, paytmmp, tez, gpay]
+  Rider:
+    templates: [SwansetuApp]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pytechdigital.swansetu.rider
+        PRODUCT_NAME: SwansetuRider
+        APP_ROLE: rider
+    info:
+      path: Generated/Rider-Info.plist
+      properties:
+        CFBundleDisplayName: Swansetu Rider
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        AppURL: $(APP_BASE)/app?app=$(APP_ROLE)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen:
+          UIColorName: Brand
+        UIStatusBarStyle: UIStatusBarStyleLightContent
+        UIViewControllerBasedStatusBarAppearance: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        ITSAppUsesNonExemptEncryption: false
+        NSCameraUsageDescription: The camera scans sample-box QR codes and takes photos of prescriptions and deliveries.
+        NSPhotoLibraryUsageDescription: Choose a prescription or report photo to upload.
+        NSLocationWhenInUseUsageDescription: Your location pins the collection address and, for riders, shows operations where you are on a job.
+        LSApplicationQueriesSchemes: [tel, mailto, upi, phonepe, paytmmp, tez, gpay]
