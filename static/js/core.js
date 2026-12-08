@@ -13,7 +13,8 @@ const fmtDay = ts => ts ? new Date(ts * 1000).toLocaleDateString('en-IN', { day:
 const initials = n => String(n || '').split(' ').map(x => x[0]).join('').slice(0, 2).toUpperCase();
 const LOGO = '<svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><rect width="48" height="48" rx="12" fill="#0E5E6F"/><path d="M24 8.5c-6.7 0-12.1 5.3-12.1 11.9 0 8.7 12.1 18.6 12.1 18.6s12.1-9.9 12.1-18.6C36.1 13.8 30.7 8.5 24 8.5z" fill="#fff"/><rect x="21.7" y="14.3" width="4.6" height="12.4" rx="1.2" fill="#15936B"/><rect x="17.8" y="18.2" width="12.4" height="4.6" rx="1.2" fill="#15936B"/></svg>';
 
-const APP = new URLSearchParams(location.search).get('app');  // 'patient' | 'rider' inside the Android apps
+const APP = new URLSearchParams(location.search).get('app');  // 'all' (one app, login decides) | 'patient' | 'rider' inside the mobile apps
+const APP_ROLE = APP && APP !== 'all' ? APP : null;            // the app is locked to this role
 const STORE = APP ? localStorage : sessionStorage;
 if (APP) document.documentElement.classList.add('in-app');
 const S = {
@@ -261,7 +262,7 @@ async function route() {
   for (const [re, fn, role] of routes) {
     const m = h.match(re);
     if (!m) continue;
-    if (APP && S.user && S.user.role !== APP) { logout(); return; }
+    if (APP_ROLE && S.user && S.user.role !== APP_ROLE) { logout(); return; }
     if (role && (!S.user || S.user.role !== role)) { location.hash = S.user ? HOME[S.user.role] : '#/'; return; }
     window.scrollTo(0, 0);
     if (S.user && S.user.role === 'rider' && S.gpsWanted) startGps();
@@ -329,18 +330,23 @@ function prodLogin() {
     <a class="btn plain block mt" href="#/join">Join as a rider</a></div></div></div>`;
 }
 async function appLogin() {
-  if (S.user && S.user.role === APP) { location.hash = HOME[APP]; return; }
-  const rider = APP === 'rider', B = BRAND();
+  if (S.user && (!APP_ROLE || S.user.role === APP_ROLE)) { location.hash = HOME[S.user.role]; return; }
+  const rider = APP_ROLE === 'rider', all = !APP_ROLE, B = BRAND();
   const acc = S.cfg && S.cfg.demo ? await api('GET', '/api/demo/accounts').catch(() => []) : [];
-  const demos = rider ? acc.filter(a => a.role === 'rider') : acc.filter(a => a.role === 'patient');
+  const pick = ['9810000001', '9810000014', '9810000018', '9810000202', '9810000101', '9810000999'];
+  const demos = all ? pick.map(p => acc.find(a => a.phone === p)).filter(Boolean)
+    : rider ? acc.filter(a => a.role === 'rider') : acc.filter(a => a.role === 'patient');
+  const roleLabel = u => ({ patient: 'Patient', rider: (u.title || 'Rider') + (u.territory_id ? ' · ' + u.territory_id : ''), lab: 'Lab', distributor: u.title || 'Distributor', admin: 'Admin' })[u.role] || u.role;
   $('#app').innerHTML = `<div class="m-wrap"><div class="m-shell" style="background:#fff">
     <div class="app-hero ${rider ? 'rider' : ''}">${LOGO}<h1>${esc(B.name)}${rider ? ' Rider' : ''}</h1>
-      <p>${rider ? 'Jobs, pickups, deliveries and handovers for the field team.' : 'Home sample collection in ' + esc(B.city) + ', booked in a minute.'}</p></div>
+      <p>${rider ? 'Jobs, pickups, deliveries and handovers for the field team.' : all ? 'Home sample collection and medicines in ' + esc(B.city) + '. Patients, riders and partners log in here.' : 'Home sample collection in ' + esc(B.city) + ', booked in a minute.'}</p></div>
     <div class="m-body">
       <div id="otpbox"><label class="f" for="ph">Mobile number or email</label><input class="in" id="ph" maxlength="120" placeholder="98xxxxxxxx or name@email.com" autocomplete="username" onkeydown="if(event.key==='Enter')reqOtp()">
       <button class="btn block mt ${rider ? 'green' : ''}" onclick="reqOtp()">Get OTP</button></div>
-      ${rider ? '<a class="btn plain block mt" href="#/join">New here? Apply to join</a>' : ''}
-      ${demos.length ? '<div class="sec">Demo accounts</div>' + demos.map(u => `<button class="card bcard acc" onclick="demoLogin('${u.phone}')"><div class="row"><div><b>${esc(u.name)}</b><div class="small muted">${esc(rider ? (u.title || 'Rider') + (u.territory_id ? ' · ' + u.territory_id : '') : 'Patient')} · ${esc(u.phone)}</div></div><span class="pill teal">Use</span></div></button>`).join('') : ''}
+      ${all ? '<p class="tiny muted mt">New here? Your mobile or email creates a patient account. Riders, labs and pharmacies use the number registered with us.</p>' : ''}
+      ${rider || all ? '<a class="btn plain block mt" href="#/join">Want to work with us as a rider? Apply</a>' : ''}
+      ${demos.length ? '<div class="sec">Demo accounts</div>' + demos.map(u => `<button class="card bcard acc" onclick="demoLogin('${u.phone}')"><div class="row"><div><b>${esc(u.name)}</b><div class="small muted">${esc(roleLabel(u))} · ${esc(u.phone)}</div></div><span class="pill teal">Use</span></div></button>`).join('') : ''}
+      <p class="tiny muted center mt"><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/delete-account">Delete account</a></p>
     </div></div></div>`;
 }
 async function demoLogin(phone) {
@@ -389,7 +395,7 @@ async function verifyOtp(ident, name, signupEmail) {
   if (nm && !nm.value.trim()) return toast('Enter your name', 'err');
   const r = await act(() => api('POST', '/api/auth/verify-otp', { ident, otp: $('#otp').value, name: nm ? nm.value : name, mobile: mb ? mb.value : '', signup_email: signupEmail || '' }));
   if (!r) return;
-  if (APP && r.user.role !== APP) { toast(APP === 'rider' ? 'This number is not registered as a rider' : 'Please use the rider app for this number', 'err'); return; }
+  if (APP_ROLE && r.user.role !== APP_ROLE) { toast(APP_ROLE === 'rider' ? 'This number is not registered as a rider' : 'Please use the rider app for this number', 'err'); return; }
   setSession(r.token, r.user); location.hash = HOME[r.user.role];
 }
 

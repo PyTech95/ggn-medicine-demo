@@ -30,9 +30,9 @@ targets:
     templates: [SwansetuApp]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.pytechdigital.swansetu.patient
+        PRODUCT_BUNDLE_IDENTIFIER: com.pytechdigital.swansetu
         PRODUCT_NAME: Swansetu
-        APP_ROLE: patient
+        APP_ROLE: all            # one app for everyone; the login decides patient, rider, lab, pharmacy or admin
     info:
       path: Generated/Patient-Info.plist
       properties:

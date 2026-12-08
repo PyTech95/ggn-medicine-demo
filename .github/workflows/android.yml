@@ -32,10 +32,10 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.10.2'
+          gradle-version: '8.14.3'
 
       - name: Build Patient and Rider APKs
-        run: gradle -p android assemblePatientDebug assembleRiderDebug -PappUrl="$APP_URL" -PversionCode=${{ github.run_number }} --stacktrace
+        run: gradle -p android assembleSwansetuDebug assemblePatientDebug assembleRiderDebug -PappUrl="$APP_URL" -PversionCode=${{ github.run_number }} --stacktrace
 
       - name: Play Store bundles (signed when the signing secrets are set, otherwise unsigned to sign locally)
         env:
@@ -48,13 +48,15 @@ jobs:
             echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
             export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
           fi
-          gradle -p android bundlePatientRelease bundleRiderRelease -PappUrl="$APP_URL" -PversionCode=${{ github.run_number }}
+          gradle -p android bundleSwansetuRelease bundlePatientRelease bundleRiderRelease -PappUrl="$APP_URL" -PversionCode=${{ github.run_number }}
 
       - name: Collect builds
         run: |
           mkdir -p dist
+          cp android/app/build/outputs/apk/swansetu/debug/app-swansetu-debug.apk dist/Swansetu.apk
           cp android/app/build/outputs/apk/patient/debug/app-patient-debug.apk dist/Swansetu-Patient.apk
           cp android/app/build/outputs/apk/rider/debug/app-rider-debug.apk dist/Swansetu-Rider.apk
+          cp android/app/build/outputs/bundle/swansetuRelease/*.aab dist/Swansetu.aab 2>/dev/null || true
           cp android/app/build/outputs/bundle/patientRelease/*.aab dist/Swansetu-Patient.aab 2>/dev/null || true
           cp android/app/build/outputs/bundle/riderRelease/*.aab dist/Swansetu-Rider.aab 2>/dev/null || true
           ls -la dist
@@ -69,7 +71,8 @@ jobs:
           tag_name: ${{ github.ref_name == 'main' && 'apk-build' || 'swansetu-apk' }}-${{ github.run_number }}
           name: Swansetu apps (build ${{ github.run_number }}, ${{ github.ref_name }})
           body: |
-            Swansetu (patient) and Swansetu Rider apps for Android 8.0 and newer.
+            Swansetu (one app for everyone: the login decides patient, rider, lab, pharmacy or admin screens),
+            plus the separate Patient and Rider apps, for Android 8.0 and newer.
             They open ${{ env.APP_URL }}/app.
             Install by allowing "Install unknown apps" for your browser or file manager.
           files: dist/*.apk

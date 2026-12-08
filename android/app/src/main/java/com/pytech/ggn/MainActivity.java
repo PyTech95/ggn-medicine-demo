@@ -93,6 +93,19 @@ public class MainActivity extends Activity {
             return insets;
         });
 
+        // Android 13+ back gesture (predictive back is on by default when targeting Android 16):
+        // go back inside the web app first, leave the app only from its first page.
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, () -> {
+                        if (web != null && web.canGoBack()) {
+                            web.goBack();
+                        } else {
+                            finish();
+                        }
+                    });
+        }
+
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);

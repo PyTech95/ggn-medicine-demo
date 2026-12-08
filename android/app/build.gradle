@@ -11,11 +11,11 @@ def ks = System.getenv('ANDROID_KEYSTORE_FILE')
 
 android {
     namespace 'com.pytech.ggn'
-    compileSdk 35
+    compileSdk 36
 
     defaultConfig {
         minSdk 26
-        targetSdk 35
+        targetSdk 36
         versionCode ((project.findProperty('versionCode') ?: '3') as Integer)
         versionName '3.0'
     }
@@ -46,6 +46,12 @@ android {
 
     flavorDimensions 'role'
     productFlavors {
+        // The Play Store app: one app for everyone; the login decides the screens (patient, rider, lab, pharmacy, admin)
+        swansetu {
+            dimension 'role'
+            applicationId 'com.pytechdigital.swansetu'
+            buildConfigField 'String', 'START_URL', "\"${baseUrl}/app?app=all\""
+        }
         patient {
             dimension 'role'
             applicationId 'com.pytechdigital.swansetu.patient'
