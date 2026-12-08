@@ -37,16 +37,17 @@ jobs:
       - name: Build Patient and Rider APKs
         run: gradle -p android assemblePatientDebug assembleRiderDebug -PappUrl="$APP_URL" -PversionCode=${{ github.run_number }} --stacktrace
 
-      - name: Signed Play Store bundles (only when the signing secrets are set)
+      - name: Play Store bundles (signed when the signing secrets are set, otherwise unsigned to sign locally)
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -z "$KEYSTORE_B64" ]; then echo "No signing secrets: skipping Play Store bundles"; exit 0; fi
-          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
-          export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
+          fi
           gradle -p android bundlePatientRelease bundleRiderRelease -PappUrl="$APP_URL" -PversionCode=${{ github.run_number }}
 
       - name: Collect builds
