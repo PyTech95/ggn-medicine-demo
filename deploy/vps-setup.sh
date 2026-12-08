@@ -59,12 +59,13 @@ python3 --version
 
 say "Code ($BRANCH)"
 id -u swansetu >/dev/null 2>&1 || useradd --system --home "$APP" --shell /usr/sbin/nologin swansetu
+G() { git -c safe.directory="$APP" -C "$APP" "$@"; }   # the folder belongs to the swansetu user
 if [ -d "$APP/.git" ]; then
-  git -C "$APP" fetch -q origin "$BRANCH" && git -C "$APP" reset -q --hard "origin/$BRANCH"
+  G fetch -q origin "$BRANCH" && G reset -q --hard "origin/$BRANCH"
 else
   mkdir -p "$(dirname "$APP")" && git clone -q -b "$BRANCH" "$REPO" "$APP"
 fi
-git -C "$APP" log --oneline -1
+G log --oneline -1
 python3 -m venv "$APP/.venv"
 "$APP/.venv/bin/pip" install -q --upgrade pip
 "$APP/.venv/bin/pip" install -q -r "$APP/requirements.txt"
