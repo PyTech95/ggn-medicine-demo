@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from core import config as C
@@ -56,6 +56,16 @@ async def validation_err(request: Request, exc: RequestValidationError):
 async def server_err(request: Request, exc: Exception):
     print("server error:", request.url.path, repr(exc))
     return JSONResponse({"error": "Something went wrong on our side. Please try again."}, status_code=500)
+
+
+@app.middleware("http")
+async def head_as_get(request: Request, call_next):
+    """Answer HEAD like GET without a body (uptime monitors, crawlers, link checkers)."""
+    if request.method != "HEAD":
+        return await call_next(request)
+    request.scope["method"] = "GET"
+    resp = await call_next(request)
+    return Response(status_code=resp.status_code, headers=dict(resp.headers))
 
 
 @app.middleware("http")
