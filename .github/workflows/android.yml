@@ -75,4 +75,4 @@ jobs:
             plus the separate Patient and Rider apps, for Android 8.0 and newer.
             They open ${{ env.APP_URL }}/app.
             Install by allowing "Install unknown apps" for your browser or file manager.
-          files: dist/*.apk
+          files: dist/*
