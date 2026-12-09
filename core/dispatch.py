@@ -321,6 +321,11 @@ def tick():
     t = now()
     reset_daily_counters()
     evening_reminders()
+    try:
+        from .health import daily_reminders
+        daily_reminders()
+    except Exception as e:
+        print("care reminders error:", repr(e))
     mult = setting("sim_speed") if C.DEMO_MODE else 1
     step = RIDER_SPEED_KMH * mult * 2 / 3600.0
     moving = set()

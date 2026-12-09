@@ -1,9 +1,9 @@
 /* Swansetu web app service worker: the app shell loads fast and opens offline; live data (/api) always comes from
    the network. Scope: /app */
-const CACHE = 'swansetu-app-v22';
-const SHELL = ['/app', '/static/style.css?v=22', '/static/js/core.js?v=22', '/static/js/charts.js?v=22',
-  '/static/js/patient.js?v=22', '/static/js/rider.js?v=22', '/static/js/lab.js?v=22', '/static/js/dist.js?v=22',
-  '/static/js/admin.js?v=22', '/static/js/support.js?v=22', '/static/vendor/leaflet/leaflet.js',
+const CACHE = 'swansetu-app-v23';
+const SHELL = ['/app', '/static/style.css?v=23', '/static/js/core.js?v=23', '/static/js/charts.js?v=23',
+  '/static/js/patient.js?v=23', '/static/js/rider.js?v=23', '/static/js/lab.js?v=23', '/static/js/dist.js?v=23',
+  '/static/js/admin.js?v=23', '/static/js/support.js?v=23', '/static/js/health.js?v=23', '/static/vendor/leaflet/leaflet.js',
   '/static/vendor/leaflet/leaflet.css', '/static/icon.svg', '/static/icon-512.png'];
 
 self.addEventListener('install', e => {

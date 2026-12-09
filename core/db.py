@@ -175,18 +175,39 @@ CREATE TABLE IF NOT EXISTS enquiries(id INTEGER PRIMARY KEY, ts REAL, kind TEXT,
   email TEXT, org TEXT DEFAULT '', area TEXT DEFAULT '', message TEXT, status TEXT DEFAULT 'new', note TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, ts REAL, user_id INTEGER, user_name TEXT, action TEXT,
   detail TEXT);
+CREATE TABLE IF NOT EXISTS results(id INTEGER PRIMARY KEY, booking_id INTEGER, user_id INTEGER, member_id INTEGER,
+  patient_name TEXT, key TEXT, name TEXT, value REAL, unit TEXT, low REAL, high REAL, flag TEXT, ts REAL);
+CREATE INDEX IF NOT EXISTS ix_res_person ON results(user_id, member_id, key, ts);
+CREATE INDEX IF NOT EXISTS ix_res_b ON results(booking_id);
+CREATE TABLE IF NOT EXISTS vitals(id INTEGER PRIMARY KEY, user_id INTEGER, member_id INTEGER, kind TEXT, v1 REAL,
+  v2 REAL, note TEXT DEFAULT '', ts REAL);
+CREATE INDEX IF NOT EXISTS ix_vit ON vitals(user_id, member_id, kind, ts);
+CREATE TABLE IF NOT EXISTS shares(token TEXT PRIMARY KEY, booking_id INTEGER, user_id INTEGER, created REAL,
+  expires REAL, views INTEGER DEFAULT 0, revoked INTEGER DEFAULT 0, last_view REAL);
+CREATE TABLE IF NOT EXISTS consults(id INTEGER PRIMARY KEY, code TEXT UNIQUE, user_id INTEGER, booking_id INTEGER,
+  member_id INTEGER, patient_name TEXT, phone TEXT, pref TEXT, question TEXT, status TEXT DEFAULT 'requested',
+  doctor TEXT DEFAULT '', slot_ts REAL, notes TEXT DEFAULT '', created REAL, updated REAL);
+CREATE TABLE IF NOT EXISTS wallet_tx(id INTEGER PRIMARY KEY, user_id INTEGER, ts REAL, amount INTEGER, kind TEXT,
+  note TEXT, ref TEXT DEFAULT '');
+CREATE INDEX IF NOT EXISTS ix_wal ON wallet_tx(user_id);
+CREATE TABLE IF NOT EXISTS reminders_sent(key TEXT PRIMARY KEY, ts REAL);
 """
 
 TABLES = ["settings", "users", "sessions", "otps", "areas", "territories", "zones", "labs", "clinics", "tests",
           "riders", "rider_apps", "members", "addresses", "distributors", "recipients", "products", "bookings",
           "events", "messages", "alerts", "notifications", "outbox", "coupons", "payouts", "cash_deposits",
-          "settlements", "remittances", "audit", "mail_log", "med_orders", "tickets", "ticket_msgs", "enquiries"]
+          "settlements", "remittances", "audit", "mail_log", "med_orders", "tickets", "ticket_msgs", "enquiries",
+          "results", "vitals", "shares", "consults", "wallet_tx", "reminders_sent"]
 
 # Columns added after the first release. migrate() adds any that an older database is missing.
 MIGRATIONS = [("users", "notify_email", "INTEGER DEFAULT 1"), ("users", "deleted", "INTEGER DEFAULT 0"),
               ("labs", "email", "TEXT DEFAULT ''"), ("distributors", "retail", "INTEGER DEFAULT 0"),
               ("distributors", "email", "TEXT DEFAULT ''"), ("distributors", "drug_licence", "TEXT DEFAULT ''"),
-              ("bookings", "med_order_id", "INTEGER")]
+              ("bookings", "med_order_id", "INTEGER"), ("users", "ref_code", "TEXT"),
+              ("users", "referred_by", "INTEGER"), ("users", "ref_rewarded", "INTEGER DEFAULT 0"),
+              ("bookings", "wallet_used", "INTEGER DEFAULT 0"), ("med_orders", "refill_days", "INTEGER DEFAULT 0"),
+              ("med_orders", "refill_due", "TEXT DEFAULT ''"), ("med_orders", "refill_notified", "INTEGER DEFAULT 0"),
+              ("med_orders", "reorder_of", "INTEGER")]
 
 DEFAULT_SETTINGS = {
     "slot_capacity": "2",        # visits per rider per slot (territory capacity = riders × this)
@@ -206,6 +227,11 @@ DEFAULT_SETTINGS = {
     "med_delivery_fee": "40",    # patient medicine orders: flat delivery fee
     "med_free_above": "499",     # ... free above this order value
     "reminder_hour": "19",       # IST hour for the evening-before fasting reminder
+    "referral_reward": "100",    # wallet credit to the referrer when the friend's first sample is collected
+    "referral_welcome": "100",   # wallet credit to the new patient who joins with a referral code
+    "wallet_max_pct": "50",      # share of a home-collection bill that wallet credit can pay
+    "temp_min": "2",             # sample cool-box range (°C); readings outside it raise an alert
+    "temp_max": "8",
     "counters_day": "",
 }
 

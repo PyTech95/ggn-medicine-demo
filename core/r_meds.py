@@ -54,6 +54,9 @@ def view(mo, role="patient"):
                 mo["otp"] = b["pod_otp"]
     if role != "patient":
         mo.pop("rp_order", None)
+    mo["saved"] = int(round(sum((i["orig"]["price"] - i["price"]) * i["qty"] for i in mo["items"] if i.get("orig"))))
+    mo["can_save"] = int(round(sum((i["price"] - i["alt"]["price"]) * i["qty"] for i in mo["items"]
+                                   if i.get("alt") and not i.get("orig"))))
     return mo
 
 
@@ -265,6 +268,81 @@ def med_progress(b, what):
     notify(mo["user_id"], title, text, "#/p/meds", email=what in ("delivered", "failed"))
 
 
+@router.post("/api/patient/meds/{oid}/choose")
+async def choose_substitutes(oid: int, req: Request, u=Depends(auth)):
+    """Switch quoted brands to the pharmacy's cheaper substitutes (same salt and strength), or back."""
+    need(u, "patient")
+    mo = _own(u, oid)
+    if mo["status"] != "QUOTED":
+        raise HTTPException(400, "Substitutes can be chosen while the quote is waiting for approval")
+    use = {int(i) for i in ((await req.json()).get("use_alt") or [])}
+    items = jl(mo["items"])
+    for i, it in enumerate(items):
+        if it.get("orig") and i not in use:      # back to the brand
+            it["alt"] = {"name": it["name"], "price": it["price"]}
+            it["name"], it["price"] = it["orig"]["name"], it["orig"]["price"]
+            it.pop("orig")
+        elif it.get("alt") and not it.get("orig") and i in use:
+            it["orig"] = {"name": it["name"], "price": it["price"]}
+            it["name"], it["price"] = it["alt"]["name"], it["alt"]["price"]
+            it.pop("alt")
+    sub = int(round(sum(i["qty"] * i["price"] for i in items)))
+    disc = min(sub, mo["discount"] or 0)
+    fee = 0 if sub - disc >= setting("med_free_above") else int(setting("med_delivery_fee"))
+    update("med_orders", oid, items=json.dumps(items), subtotal=sub, discount=disc, delivery_fee=fee,
+           total=sub - disc + fee, updated=now())
+    return view(q("SELECT * FROM med_orders WHERE id=?", (oid,), one=True))
+
+
+@router.post("/api/patient/meds/{oid}/refill")
+async def refill_reminder(oid: int, req: Request, u=Depends(auth)):
+    need(u, "patient")
+    mo = _own(u, oid)
+    if mo["status"] != "DELIVERED":
+        raise HTTPException(400, "Refill reminders can be set after the order is delivered")
+    try:
+        days = int((await req.json()).get("days") or 0)
+    except (TypeError, ValueError):
+        days = 0
+    if days and not 7 <= days <= 120:
+        raise HTTPException(400, "Choose between 7 and 120 days")
+    due = ""
+    if days:
+        from datetime import datetime, timedelta
+        from .common import IST
+        start = datetime.fromtimestamp(mo["delivered_at"] or now(), IST).date()
+        due = max(today_ist(), start + timedelta(days=max(1, days - 3))).isoformat()
+    update("med_orders", oid, refill_days=days, refill_due=due, refill_notified=0, updated=now())
+    return view(q("SELECT * FROM med_orders WHERE id=?", (oid,), one=True))
+
+
+@router.post("/api/patient/meds/{oid}/reorder")
+def reorder(oid: int, u=Depends(auth)):
+    """Send the same prescription and list to the nearest pharmacy again; it checks and quotes as usual."""
+    need(u, "patient")
+    mo = _own(u, oid)
+    if mo["status"] not in ("DELIVERED", "CANCELLED", "REJECTED", "RETURNED"):
+        raise HTTPException(400, "This order is still open")
+    a = q("SELECT * FROM addresses WHERE id=? AND user_id=?", (mo["address_id"], u["id"]), one=True)
+    lat, lng = (a["lat"], a["lng"]) if a else (mo["lat"], mo["lng"])
+    ph = _nearest_pharmacy(lat, lng)
+    if not ph:
+        raise HTTPException(400, "No partner pharmacy is taking orders right now. Please try again later.")
+    items = jl(mo["items"])
+    listing = "; ".join(f"{i['name']} × {i['qty']}" for i in items)
+    req = (f"Reorder of {mo['code']}: {listing}" if listing else (mo["request"] or f"Reorder of {mo['code']}"))[:600]
+    nid = x("INSERT INTO med_orders(code,user_id,member_id,patient_name,address_id,addr,sector,lat,lng,zone_id,phone,"
+            "dist_id,rx,request,status,created,updated,reorder_of) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (_next_code(), u["id"], mo["member_id"], mo["patient_name"], mo["address_id"], mo["addr"], mo["sector"],
+             lat, lng, mo["zone_id"], mo["phone"], ph["id"], mo["rx"], req, "RX_REVIEW", now(), now(), oid))
+    update("med_orders", oid, refill_notified=1, updated=now())
+    new = q("SELECT * FROM med_orders WHERE id=?", (nid,), one=True)
+    notify_role("distributor", "Repeat medicine order", f"{new['code']} · {new['patient_name']}: reorder of "
+                                                        f"{mo['code']}; check and send a quote", "#/dist/meds",
+                dist_id=ph["id"], email=True)
+    return view(new)
+
+
 # ------------------------------------------------------------------ pharmacy (distributor marked retail)
 def _pharmacy(u=Depends(auth)):
     need(u, "distributor")
@@ -308,8 +386,18 @@ async def send_quote(oid: int, req: Request, ud=Depends(_pharmacy)):
             raise HTTPException(400, "Check the quantity and price of each item")
         if not name or qty <= 0 or price <= 0:
             continue
-        items.append({"name": name, "pack": (it.get("pack") or "")[:40], "qty": qty, "price": price,
-                      "cold": int(bool(it.get("cold")))})
+        row = {"name": name, "pack": (it.get("pack") or "")[:40], "qty": qty, "price": price,
+               "cold": int(bool(it.get("cold")))}
+        alt_name = (it.get("alt_name") or "").strip()[:80]
+        try:
+            alt_price = round(float(it.get("alt_price") or 0), 2)
+        except (TypeError, ValueError):
+            raise HTTPException(400, f"Check the substitute price for {name}")
+        if alt_name and alt_price > 0:
+            if alt_price >= price:
+                raise HTTPException(400, f"The substitute for {name} should cost less than the brand")
+            row["alt"] = {"name": alt_name, "price": alt_price}
+        items.append(row)
     if not items:
         raise HTTPException(400, "Add at least one medicine with quantity and price")
     sub = int(round(sum(i["qty"] * i["price"] for i in items)))

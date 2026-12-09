@@ -163,9 +163,15 @@ def notify_patient(b, key, **extra):
             "amount": rupee(b.get("amount"))}
     vals.update(extra)
     text = body.format(**vals)
-    notify(b["user_id"], t, text, f"#/p/b/{b['id']}",
+    notify(b["user_id"], t, text, f"#/p/r/{b['id']}" if key == "report" else f"#/p/b/{b['id']}",
            sms_phone=b.get("contact_main") if key in ("assigned", "en_route", "report", "recollect") else None,
            kind=key)
+    if key == "collected":
+        try:
+            from .health import referral_reward
+            referral_reward(b)
+        except Exception as e:  # a reward problem must never break the collection flow
+            print("referral reward error:", repr(e))
     if key in EMAIL_KEYS:
         try:
             booking_email(b, key, t, text, lab, rider)
@@ -218,6 +224,13 @@ def booking_email(b, key, title, text, lab=None, rider=None):
                       f"{E.esc(lab['name'] if lab else 'the lab')}. We will email you when the report is ready.")
     elif key == "report":
         body = E.para(f"The report for <b>{E.esc(b.get('patient_name'))}</b> ({E.esc(names)}) is ready.")
+        res = q("SELECT name, value, unit, flag FROM results WHERE booking_id=?", (b["id"],))
+        if res:
+            off = [r for r in res if r["flag"] != "normal"]
+            body += E.para(f"{len(res) - len(off)} of {len(res)} results are within the lab's range."
+                           + (" Outside the range: " + ", ".join(E.esc(r["name"]) for r in off[:6]) + "." if off else ""))
+            body += E.para("Open the app to see each result explained and compared with earlier tests, share it with "
+                           "your doctor, or ask for a free doctor call.", muted=True, small=True)
         if report_url(b):
             cta = ("View report", report_url(b))
         body += E.para("Please discuss the results with your doctor.", muted=True, small=True)
@@ -234,3 +247,29 @@ def booking_email(b, key, title, text, lab=None, rider=None):
                            muted=True, small=True)
     body += E.button(cta[0], cta[1])
     E.send(to, f"{title} · {b['code']}", title, body, key, preheader=text)
+
+
+def log_temp(b, at, value, who):
+    """Record a cool-box temperature on a booking; out-of-range readings raise an alert for Admin."""
+    if value in (None, ""):
+        return None
+    try:
+        c = round(float(value), 1)
+    except (TypeError, ValueError):
+        c = None
+    if c is None or not -20 <= c <= 50:
+        from fastapi import HTTPException
+        raise HTTPException(400, "Enter the box temperature in °C, for example 6")
+    from .db import setting
+    lo, hi = setting("temp_min"), setting("temp_max")
+    out = not lo <= c <= hi
+    f = flags(get_b(b["id"]))
+    f.setdefault("temps", []).append({"at": at, "c": c, "ts": now(), "out": out, "by": who})
+    set_flags(b["id"], f)
+    label = {"collection": "at collection", "lab": "at the lab"}.get(at, at)
+    event(b["id"], who, f"Cool box {c:g} °C {label}" + (f" — outside {lo:g}–{hi:g} °C" if out else " (in range)"))
+    if out:
+        x("INSERT INTO alerts(ts,kind,text,booking_id,rider_id) VALUES(?,?,?,?,?)",
+          (now(), "temperature", f"{b['code']}: cool box {c:g} °C {label} (allowed {lo:g}–{hi:g} °C)", b["id"],
+           b.get("rider_id")))
+    return out

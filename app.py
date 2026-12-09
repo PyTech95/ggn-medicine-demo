@@ -16,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from core import config as C
 from core.dispatch import tick
 from core.seed import seed
-from core import r_admin, r_dist, r_lab, r_meds, r_patient, r_public, r_rider, r_support, site
+from core import r_admin, r_dist, r_health, r_lab, r_meds, r_patient, r_public, r_rider, r_support, site
 
 
 async def sim_loop():
@@ -78,7 +78,7 @@ async def headers(request: Request, call_next):
     return resp
 
 
-for r in (r_public, r_patient, r_meds, r_support, r_rider, r_lab, r_dist, r_admin, site):
+for r in (r_public, r_patient, r_health, r_meds, r_support, r_rider, r_lab, r_dist, r_admin, site):
     app.include_router(r.router)
 
 app.mount("/static", StaticFiles(directory=str(C.BASE / "static")), name="static")

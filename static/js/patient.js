@@ -3,7 +3,7 @@
 
 function patientNav(on) {
   const a = (h, i, l, k) => `<a href="${h}" class="${k === on ? 'on' : ''}"><span class="i" aria-hidden="true">${i}</span>${l}</a>`;
-  return `<nav class="m-nav">${a('#/p', '⌂', 'Home', 'home')}${a('#/p/book', '+', 'Book', 'book')}${a('#/p/meds', '℞', 'Medicines', 'meds')}${a('#/p#reports', '▤', 'Reports', 'rep')}${a('#/p/help', '?', 'Help', 'help')}</nav>`;
+  return `<nav class="m-nav">${a('#/p', '⌂', 'Home', 'home')}${a('#/p/book', '+', 'Book', 'book')}${a('#/p/health', '♥', 'Health', 'health')}${a('#/p/meds', '℞', 'Medicines', 'meds')}${a('#/p/help', '?', 'Help', 'help')}</nav>`;
 }
 function bookingCard(b) {
   return `<a class="card bcard" href="#/p/b/${b.id}"><div class="row"><b>${esc(b.code)}</b>${pill(b.status)}</div>
@@ -11,7 +11,7 @@ function bookingCard(b) {
     <div class="small">${esc(testsText(b))}</div></a>`;
 }
 async function patientHome() {
-  $('#app').innerHTML = mobileShell(BRAND().name, 'Hi ' + S.user.name.split(' ')[0], '<div id="ph">Loading…</div>', { nav: patientNav(location.hash.includes('reports') ? 'rep' : 'home'), role: 'patient' });
+  $('#app').innerHTML = mobileShell(BRAND().name, 'Hi ' + S.user.name.split(' ')[0], '<div id="ph">Loading…</div>', { nav: patientNav('home'), role: 'patient' });
   every(6000, async () => {
     const d = await api('GET', '/api/patient/home').catch(() => null);
     if (!d || !$('#ph')) return;
@@ -27,11 +27,15 @@ async function patientHome() {
         <p class="small">A trained collector at your door, sample delivered to the lab with a sealed, tracked box. ${covered} zones across ${esc(BRAND().city)}.</p>
         <a class="btn block light" href="#/p/book">Book now</a></div>
       <a class="card bcard row-card" href="#/p/meds"><span class="ic" aria-hidden="true">℞</span><div class="grow"><b>Order medicines</b><div class="small muted">Upload a prescription, get a quote, delivered in about 2 hours</div></div></a>
+      <div class="grid-2 mt"><a class="card bcard tile" href="#/p/health"><span class="ic" aria-hidden="true">♥</span><b>My health</b><span class="tiny muted">Smart reports, trends, BP and sugar</span></a>
+        <a class="card bcard tile" href="#/p/wallet"><span class="ic" aria-hidden="true">₹</span><b>Wallet ${rupee(d.wallet || 0)}</b><span class="tiny muted">Refer a friend, get ₹100</span></a></div>
+      ${(d.retests || []).map(r => `<a class="card bcard warn" href="#/p/health?m=${r.member_id}"><b>${esc(r.patient_name.split(' ')[0])}’s ${esc(r.label)} ${r.days_left <= 0 ? 'is due' : 'is due in ' + r.days_left + ' days'}</b><div class="small">Last tested ${fmtDate(r.last)} · ${esc(r.reason)}. Tap to book.</div></a>`).join('')}
+      ${(d.consults || []).map(c => `<a class="card bcard hl" href="${c.booking_id ? '#/p/r/' + c.booking_id : '#/p/health'}"><b>${c.status === 'scheduled' ? 'Doctor call on ' + fmtDT(c.slot_ts) : 'Doctor call requested'}</b><div class="small">${c.status === 'scheduled' ? esc(c.doctor) + ' will call ' + esc(c.phone) : 'We will confirm a time (' + esc(c.pref) + ')'} · ${esc(c.patient_name)}</div></a>`).join('')}
       ${recol.map(b => `<div class="card warn mt"><h3>Free re-collection needed</h3><p class="small">${esc(b.lab ? b.lab.name : 'The lab')} could not test the sample for ${esc(b.patient_name)} (${esc(b.recollect_reason || '')}). Choose a time and we will collect again at no cost.</p><a class="btn amber block" href="#/p/b/${b.id}">Choose a time</a></div>`).join('')}
       <div class="sec">Active bookings</div>${active.length ? active.map(bookingCard).join('') : '<div class="card small muted">No active bookings. Tap Book now to schedule a home visit.</div>'}
       <div class="sec" id="reports">Reports</div>
-      ${reports.length ? reports.map(b => `<div class="card"><div class="row"><div><b>${esc(b.patient_name)}</b><div class="small muted">${esc(testsText(b))}</div><div class="tiny muted">${esc(b.lab ? b.lab.name : '')} · ${esc(b.code)} · ${fmtDay(b.report_at)}</div></div>
-        <a class="btn sm" href="${esc(b.report_url)}" target="_blank" rel="noopener">View</a></div></div>`).join('') : '<div class="card small muted">Reports appear here as soon as the lab uploads them.</div>'}
+      ${reports.length ? reports.slice(0, 4).map(b => `<a class="card bcard" href="#/p/r/${b.id}"><div class="row"><div><b>${esc(b.patient_name)}</b><div class="small muted">${esc(testsText(b))}</div><div class="tiny muted">${esc(b.lab ? b.lab.name : '')} · ${esc(b.code)} · ${fmtDay(b.report_at)}</div></div>
+        <span class="btn sm">Open</span></div></a>`).join('') + (reports.length > 4 ? '<a class="btn plain block" href="#/p/health">All reports and trends</a>' : '') : '<div class="card small muted">Reports appear here as soon as the lab uploads them.</div>'}
       ${past.length ? '<div class="sec">Past bookings</div>' + past.slice(0, 8).map(bookingCard).join('') : ''}
       <div class="sec">Family members</div>
       <div class="card">${d.members.map(m => `<span class="chip">${esc(m.name)}<small>${esc(m.relation)}${m.age ? ', ' + m.age : ''}</small>${m.relation !== 'Self' ? `<button class="x" title="Remove" aria-label="Remove ${esc(m.name)}" onclick="delMember(${m.id})">×</button>` : ''}</span>`).join('')}
@@ -57,6 +61,8 @@ function profileModal() {
     <label class="chk mt ${u.notify_email !== 0 ? 'on' : ''}"><input type="checkbox" id="pne" ${u.notify_email !== 0 ? 'checked' : ''}> Email me booking updates, reminders and reports</label>
     <div class="row mt"><button class="btn ghost" onclick="logout()">Log out</button><button class="btn" id="psave">Save</button></div>
     <div class="sec">More</div>
+    <a class="btn plain block" href="#/p/health" onclick="closeModal()">My health and reports</a>
+    <a class="btn plain block" href="#/p/wallet" onclick="closeModal()">Wallet and refer a friend</a>
     <a class="btn plain block" href="#/p/help" onclick="closeModal()">Help and support</a>
     <a class="btn plain block" href="/privacy" target="_blank" rel="noopener">Privacy policy</a>
     <button class="btn plain block red-t" onclick="deleteAccountModal()">Delete account</button>`);
@@ -108,15 +114,20 @@ async function patientMeds() {
   });
 }
 function medCard(o) {
-  const items = o.items.length ? `<table class="mini">${o.items.map(i => `<tr><td>${esc(i.name)}<div class="tiny muted">${esc(i.pack || '')} × ${i.qty}</div></td><td class="r">${rupee(i.qty * i.price)}</td></tr>`).join('')}
+  const sub = (i, k) => o.status !== 'QUOTED' ? (i.orig ? `<div class="tiny ok">Generic instead of ${esc(i.orig.name)} · saved ${rupee((i.orig.price - i.price) * i.qty)}</div>` : '')
+    : i.alt ? `<label class="chk sm mt"><input type="checkbox" onchange="pickGeneric(${o.id},${k},this.checked)"><div class="tiny">Switch to <b>${esc(i.alt.name)}</b> (same salt and strength) · save ${rupee((i.price - i.alt.price) * i.qty)}</div></label>`
+    : i.orig ? `<label class="chk sm on mt"><input type="checkbox" checked onchange="pickGeneric(${o.id},${k},this.checked)"><div class="tiny">Generic instead of ${esc(i.orig.name)} · saving ${rupee((i.orig.price - i.price) * i.qty)}</div></label>` : '';
+  const items = o.items.length ? `<table class="mini">${o.items.map((i, k) => `<tr><td>${esc(i.name)}<div class="tiny muted">${esc(i.pack || '')} × ${i.qty}</div>${sub(i, k)}</td><td class="r">${rupee(i.qty * i.price)}</td></tr>`).join('')}
     ${o.discount ? `<tr><td class="muted">Discount</td><td class="r">−${rupee(o.discount)}</td></tr>` : ''}<tr><td class="muted">Delivery</td><td class="r">${o.delivery_fee ? rupee(o.delivery_fee) : 'Free'}</td></tr>
     <tr><td><b>Total</b></td><td class="r"><b>${rupee(o.total)}</b></td></tr></table>` : `<div class="small muted mt">${esc(o.request || 'Prescription uploaded')}</div>`;
   let actn = '';
-  if (o.status === 'QUOTED') actn = `<div class="row gap mt"><button class="btn ghost" onclick="cancelMed(${o.id})">Cancel</button><button class="btn grow" onclick="approveMed(${o.id})">Approve ${rupee(o.total)}</button></div>`;
+  if (o.status === 'QUOTED') actn = `${o.can_save ? `<div class="note small mt">Save ${rupee(o.can_save)} with same-salt generics from the pharmacy. Tick the ones you want.</div>` : ''}${o.saved ? `<div class="note small mt ok">You are saving ${rupee(o.saved)} with generics.</div>` : ''}<div class="row gap mt"><button class="btn ghost" onclick="cancelMed(${o.id})">Cancel</button><button class="btn grow" onclick="approveMed(${o.id})">Approve ${rupee(o.total)}</button></div>`;
   else if (o.status === 'RX_REVIEW') actn = `<div class="small muted mt">${esc(o.pharmacy ? o.pharmacy.name : 'The pharmacy')} is checking your prescription.</div><button class="btn sm plain mt" onclick="cancelMed(${o.id})">Cancel order</button>`;
   else if (o.otp) actn = `<div class="otp-line mt">Delivery OTP <b>${esc(o.otp)}</b><span class="tiny muted">Share it only when the parcel is in your hands</span></div>${o.rider ? `<div class="small mt">${esc(o.rider.name)} is delivering</div>` : ''}${o.track_url ? `<a class="btn block mt" href="${esc(o.track_url)}" target="_blank" rel="noopener">Track live</a>` : ''}`;
   else if (o.status === 'REJECTED') actn = `<div class="note small mt">${esc(o.reject_reason)}</div>`;
-  else if (o.status === 'DELIVERED' && o.delivery) actn = `<div class="small muted mt">Delivered to ${esc(o.delivery.pod_name || '')} · ${fmtDT(o.delivered_at)}</div>`;
+  else if (o.status === 'DELIVERED') actn = `${o.delivery ? `<div class="small muted mt">Delivered to ${esc(o.delivery.pod_name || '')} · ${fmtDT(o.delivered_at)}</div>` : `<div class="small muted mt">Delivered ${fmtDT(o.delivered_at)}</div>`}${o.saved ? `<div class="tiny ok">Saved ${rupee(o.saved)} with generics</div>` : ''}
+    <div class="row gap mt"><button class="btn ghost grow" onclick="refillModal(${o.id},${o.refill_days || 0})">${o.refill_due ? 'Reminder ' + fmtDay(new Date(o.refill_due + 'T09:00:00+05:30').getTime() / 1000) : 'Remind me'}</button><button class="btn grow" onclick="reorderMed(${o.id})">Reorder</button></div>`;
+  else if (['CANCELLED', 'REJECTED', 'RETURNED'].includes(o.status) && (o.rx_urls.length || o.rx_sample || o.items.length)) actn += `<button class="btn sm plain mt" onclick="reorderMed(${o.id})">Send again</button>`;
   return `<div class="card"><div class="row"><b>${esc(o.code)}</b>${moPill(o.status)}</div>
     <div class="small muted">${esc(o.patient_name)} · ${esc(o.pharmacy ? o.pharmacy.name : '')} · ${fmtDT(o.created)}</div>
     ${items}${o.pharmacist_note ? `<div class="tiny muted mt">Pharmacist: ${esc(o.pharmacist_note)}</div>` : ''}${actn}</div>`;
@@ -144,6 +155,26 @@ function newMedModal() {
     if ($('#mgo')) $('#mgo').onclick = go;
   };
   if (!S.home) api('GET', '/api/patient/home').then(d => { S.home = d; newMedModal(); }); else open();
+}
+async function pickGeneric(oid, k, on) {
+  const o = S.meds.orders.find(x => x.id === oid);
+  const use = o.items.map((i, j) => (j === k ? on : !!i.orig) ? j : null).filter(j => j !== null);
+  $('#pm').dataset.busy = 1;
+  const r = await act(() => api('POST', `/api/patient/meds/${oid}/choose`, { use_alt: use }), on ? 'Switched to the generic' : 'Back to the brand');
+  delete $('#pm').dataset.busy;
+  if (r) patientMeds();
+}
+function refillModal(id, days) {
+  modal(`<h3>Reorder reminder</h3><p class="small muted">We remind you by app and email a few days before the medicines run out. Reordering sends the same prescription to the pharmacy, who checks it and quotes again.</p>
+    <label class="f">These medicines last about</label><div>${[15, 30, 60, 90].map(n => `<span class="chip ${n === (days || 30) ? 'on' : ''}" data-r="${n}" onclick="$$('[data-r]').forEach(c=>c.classList.remove('on'));this.classList.add('on')">${n} days</span>`).join('')}</div>
+    <div class="row mt">${days ? '<button class="btn ghost" id="rfoff">Turn off</button>' : '<button class="btn ghost" onclick="closeModal()">Cancel</button>'}<button class="btn" id="rfgo">Set reminder</button></div>`, { nofocus: true });
+  const save = async d => { if (await act(() => api('POST', `/api/patient/meds/${id}/refill`, { days: d }), d ? 'Reminder set' : 'Reminder off')) { closeModal(); patientMeds(); } };
+  $('#rfgo').onclick = () => save(parseInt($('[data-r].on').dataset.r));
+  if ($('#rfoff')) $('#rfoff').onclick = () => save(0);
+}
+async function reorderMed(id) {
+  if (!await confirmBox('Reorder these medicines?', 'The same prescription goes to the nearest partner pharmacy. Nothing is charged until you approve their quote.', 'Send to pharmacy', 'green')) return;
+  if (await act(() => api('POST', `/api/patient/meds/${id}/reorder`), 'Sent to the pharmacy')) patientMeds();
 }
 async function cancelMed(id) { if (await confirmBox('Cancel this order?', 'The pharmacy will stop preparing it.', 'Cancel order')) { await act(() => api('POST', `/api/patient/meds/${id}/cancel`), 'Cancelled'); patientMeds(); } }
 function approveMed(id) {
@@ -306,7 +337,9 @@ async function renderWiz() {
     const sel = (W.testRows || []).filter(t => W.tests.has(t.id));
     const total = sel.reduce((s, t) => s + t.price, 0);
     const fee = total >= S.cfg.settings.free_above ? 0 : S.cfg.settings.collection_fee;
-    const pay = Math.max(0, total + fee - (W.disc || 0));
+    const before = Math.max(0, total + fee - (W.disc || 0));
+    const wal = h.wallet ? Math.min(h.wallet, Math.floor(before * (h.wallet_max_pct || 50) / 100)) : 0;
+    const pay = before - (W.useWallet && wal ? wal : 0);
     const fasting = sel.some(t => t.fasting);
     el.innerHTML = wizStep(5, 'Review and pay', `
       <div class="card"><div class="kv"><div>Patient</div><div><b>${esc(m.name)}</b></div><div>Address</div><div>${esc(a.label)} · ${esc(a.sector)}<div class="small muted">${esc([a.house, a.floor, a.landmark].filter(Boolean).join(', '))}</div></div>
@@ -322,6 +355,8 @@ async function renderWiz() {
           `<label class="chk ${W.pay === v ? 'on' : ''}"><input type="radio" name="pm" ${W.pay === v ? 'checked' : ''} onchange="S.W.pay='${v}';renderWiz()"><div><b>${l}</b><div class="small muted">${s}</div></div></label>`).join('')}</div>
       <div class="card mt"><div class="row small"><span>Tests</span><span>${rupee(total)}</span></div><div class="row small"><span>Home collection</span><span>${fee ? rupee(fee) : 'Free'}</span></div>
         ${W.disc ? `<div class="row small"><span>Coupon ${esc(W.coupon)}</span><span>− ${rupee(W.disc)}</span></div>` : ''}
+        ${wal ? `<label class="chk mt ${W.useWallet ? 'on' : ''}"><input type="checkbox" ${W.useWallet ? 'checked' : ''} onchange="S.W.useWallet=this.checked;renderWiz()"><div>Use wallet: <b>− ${rupee(wal)}</b><div class="tiny muted">Balance ${rupee(h.wallet)} · up to ${h.wallet_max_pct}% of a bill</div></div></label>` : ''}
+        ${W.useWallet && wal ? `<div class="row small"><span>Wallet</span><span>− ${rupee(wal)}</span></div>` : ''}
         <div class="row mt"><b>Total</b><b>${rupee(pay)}</b></div>
         <div class="tiny muted mt">${fee ? `Home collection is free above ${rupee(S.cfg.settings.free_above)}. ` : ''}Everything is shown before you pay. Nothing is added later.</div></div>`, true, 'Confirm booking');
     const rx = $('#rx'); rx.onchange = () => { S.W.rx = rx.files[0] || null; };
@@ -342,7 +377,7 @@ async function wizNext() {
   const btn = $('.wz-foot .btn.green'); if (btn) btn.disabled = true;
   const r = await act(() => api('POST', '/api/bookings', {
     member_id: W.member_id, address_id: W.address_id, lab_id: W.lab_id, test_ids: [...W.tests], date: W.date, slot: W.slot,
-    contact_main: W.main, contact_alt: W.alt, pay_method: W.pay, coupon: W.coupon,
+    contact_main: W.main, contact_alt: W.alt, pay_method: W.pay, coupon: W.coupon, use_wallet: !!W.useWallet,
   }));
   if (btn) btn.disabled = false;
   if (!r) return;
@@ -423,6 +458,7 @@ async function patientBooking(id) {
     $('#bpay').innerHTML = b.pay_method === 'free' ? '' : `<div class="sec">Payment</div><div class="card"><div class="row"><span>${esc(PAY_M[b.pay_method] || b.pay_method)}</span>${payPill(b.pay_status)}</div>
       <div class="row small mt"><span class="muted">Tests</span><span>${rupee(b.tests_total)}</span></div><div class="row small"><span class="muted">Home collection</span><span>${b.collection_fee ? rupee(b.collection_fee) : 'Free'}</span></div>
       ${b.discount ? `<div class="row small"><span class="muted">Coupon ${esc(b.coupon)}</span><span>− ${rupee(b.discount)}</span></div>` : ''}
+      ${b.wallet_used ? `<div class="row small"><span class="muted">Wallet</span><span>− ${rupee(b.wallet_used)}</span></div>` : ''}
       <div class="row mt"><b>Total</b><b>${rupee(b.amount)}</b></div>${b.utr ? `<div class="tiny muted">UTR ${esc(b.utr)}</div>` : ''}
       ${b.refund_status ? `<div class="note small mt">Refund ${b.refund_status === 'refunded' ? 'processed' : 'requested; it is usually completed within 5–7 working days'} · ${rupee(b.refund_amount)}</div>` : ''}
       ${b.receipt_url ? `<a class="btn sm plain mt" href="${esc(b.receipt_url)}" target="_blank" rel="noopener">Receipt</a>` : ''}${b.prescription_url ? ` <a class="btn sm plain mt" href="${esc(b.prescription_url)}" target="_blank" rel="noopener">Prescription</a>` : ''}</div>`;
@@ -444,7 +480,7 @@ function patientAction(b) {
     <div class="row gap mt"><button class="btn ghost grow" onclick="maskedCall(${b.id},'${esc(r.name)}')">Call (masked)</button><button class="btn ghost grow" onclick="const c=document.getElementById('bmsg');if(c){c.scrollIntoView({behavior:'smooth'});setTimeout(()=>c.focus(),300)}">Chat</button></div></div>`;
   if (['COLLECTED', 'TO_LAB'].includes(b.status)) h += `<div class="card"><h3>Sample collected</h3><p class="small">Box <b>${esc(b.box_id)}</b> with ${b.tubes} tube(s) is on its way to ${esc(b.lab.name)}. Lab deadline: ${esc(slaText(b))}.</p></div>`;
   if (b.status === 'DELIVERED') h += `<div class="card"><h3>Delivered to ${esc(b.lab.name)}</h3><p class="small muted">Your report will appear here as soon as the lab uploads it. We will also notify you.</p></div>`;
-  if (b.status === 'REPORT_READY') h += `<div class="card hl"><h3>Report ready</h3><a class="btn green block" href="${esc(b.report_url)}" target="_blank" rel="noopener">View report</a><button class="btn plain block" onclick="shareLink('${esc(b.report_url)}','Report ${esc(b.code)}')">Share with your doctor</button></div>`;
+  if (b.status === 'REPORT_READY') h += `<div class="card hl"><h3>Report ready</h3><a class="btn green block" href="#/p/r/${b.id}">Open smart report</a><div class="row gap mt"><a class="btn ghost grow" href="${esc(b.report_url)}" target="_blank" rel="noopener">Lab report</a><button class="btn ghost grow" onclick="shareModal(${b.id})">Share with doctor</button></div></div>`;
   if (['DELIVERED', 'REPORT_READY'].includes(b.status)) h += b.rating ? `<div class="card small">You rated this visit ${'★'.repeat(b.rating)}${'☆'.repeat(5 - b.rating)}${b.feedback ? ' · “' + esc(b.feedback) + '”' : ''}</div>`
     : `<div class="card"><h3>How was your collector?</h3><div class="stars" id="stars" role="radiogroup" aria-label="Rating">${[1, 2, 3, 4, 5].map(i => `<button aria-label="${i} star" onclick="pickStar(${i})">★</button>`).join('')}</div>
       <input class="in mt" id="fb" placeholder="Anything we should know? (optional)"><button class="btn block mt" onclick="sendRating(${b.id})">Submit rating</button></div>`;

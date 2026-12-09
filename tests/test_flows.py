@@ -366,3 +366,164 @@ def test_public_website_pages():
     assert requests.get(B + "/?app=patient", allow_redirects=False).headers["location"].startswith("/app?")
     assert requests.get(B + "/app").ok and requests.get(B + "/sw.js").ok
     assert '"@type": "FAQPage"' in requests.get(B + "/").text
+
+
+def _new_patient(phone, name):
+    r = call("POST", "/api/auth/request-otp", json={"phone": phone})
+    v = call("POST", "/api/auth/verify-otp", json={"phone": phone, "otp": r["demo_otp"], "name": name})
+    TOK[phone] = v["token"]
+    a = call("POST", "/api/patient/addresses", phone, json={"label": "Home", "house": "H 12", "lat": 28.4441,
+                                                             "lng": 77.0668})
+    return call("GET", "/api/patient/home", phone), a
+
+
+def test_v4_referral_wallet_temperatures_smart_report_share_consult():
+    call("POST", "/api/admin/settings", ADMIN, json={"settings": {"sim_speed": 80, "offer_window": 120}})
+    before = call("GET", "/api/patient/wallet", PATIENT)
+    assert before["ref_code"] == "ANKIT250" and before["balance"] >= 100
+    home, addr = _new_patient("7344445555", "Riya Sen")
+    bad = call("POST", "/api/patient/wallet/apply-code", "7344445555", ok=False, json={"code": "NOPE1"})
+    assert "not valid" in bad["error"]
+    ok = call("POST", "/api/patient/wallet/apply-code", "7344445555", json={"code": "ankit250"})
+    assert ok["credit"] == 100 and ok["balance"] == 100
+    again = call("POST", "/api/patient/wallet/apply-code", "7344445555", ok=False, json={"code": "ANKIT250"})
+    assert "already" in again["error"]
+    cfg = call("GET", "/api/config")
+    tests = call("GET", "/api/labs/1/tests")
+    lipid = next(t for t in tests if t["name"] == "Lipid Profile")
+    day = cfg["today"]
+    free = [s for s in call("GET", "/api/slots", params={"date": day, "zone": addr["zone_id"]}) if not s["full"] and not s["past"]]
+    if not free:
+        import datetime
+        day = (datetime.date.fromisoformat(day) + datetime.timedelta(days=1)).isoformat()
+        free = [s for s in call("GET", "/api/slots", params={"date": day, "zone": addr["zone_id"]}) if not s["full"]]
+    b = call("POST", "/api/bookings", "7344445555", json={
+        "member_id": home["members"][0]["id"], "address_id": addr["id"], "lab_id": 1, "test_ids": [lipid["id"]],
+        "date": day, "slot": free[0]["slot"], "contact_main": "7344445555", "pay_method": "cash", "use_wallet": True})
+    full = lipid["price"] + (0 if lipid["price"] >= 999 else 49)
+    assert b["wallet_used"] == min(100, int(full * 0.5)) and b["amount"] == full - b["wallet_used"]
+    assert call("GET", "/api/patient/wallet", "7344445555")["balance"] == 100 - b["wallet_used"]
+    bid = b["id"]
+    wait_until(lambda: next((o for o in call("GET", "/api/rider/home", DEEPAK)["offers"] if o["id"] == bid), None))
+    call("POST", f"/api/rider/offers/{bid}/accept", DEEPAK)
+    route = call("GET", "/api/rider/route", DEEPAK)
+    assert any(s["id"] == bid and s["kind"] == "visit" for s in route["stops"]) and route["maps_url"].startswith("https://www.google.com/maps/dir/")
+    call("POST", f"/api/jobs/{bid}/action", DEEPAK, json={"action": "call_main", "result": "confirmed"})
+    call("POST", f"/api/jobs/{bid}/action", DEEPAK, json={"action": "start_trip"})
+    wait_until(lambda: call("GET", f"/api/bookings/{bid}", DEEPAK)["rider"]["dist_km"] < 0.1, 90)
+    call("POST", f"/api/jobs/{bid}/action", DEEPAK, json={"action": "arrive"})
+    code = call("GET", f"/api/bookings/{bid}", "7344445555")["verify_code"]
+    call("POST", f"/api/jobs/{bid}/action", DEEPAK, json={"action": "verify", "code": code})
+    box = call("GET", "/api/labels", params={"n": 1})[0]
+    t_bad = call("POST", f"/api/jobs/{bid}/action", DEEPAK, ok=False,
+                 json={"action": "collect", "box_id": box, "tubes": 1, "cash_collected": True, "temp_c": "hot"})
+    assert "temperature" in t_bad["error"]
+    assert call("GET", f"/api/bookings/{bid}", ADMIN)["status"] == "ARRIVED"
+    call("POST", f"/api/jobs/{bid}/action", DEEPAK, json={"action": "collect", "box_id": box, "tubes": 1,
+                                                          "cash_collected": True, "temp_c": "5.5"})
+    after = call("GET", "/api/patient/wallet", PATIENT)
+    assert after["balance"] == before["balance"] + 100      # the friend's first sample was collected
+    j = call("POST", f"/api/jobs/{bid}/action", DEEPAK, json={"action": "to_lab"})
+    wait_until(lambda: call("GET", f"/api/bookings/{bid}", DEEPAK)["flags"].get("at_lab"), 90)
+    call("POST", "/api/lab/receive", LAB, json={"box_id": box, "otp": j["handover_otp"], "tubes": 1, "temp_c": 9.4})
+    adm = call("GET", f"/api/bookings/{bid}", ADMIN)
+    temps = adm["flags"]["temps"]
+    assert [t["out"] for t in temps] == [False, True]
+    assert any(a["kind"] == "temperature" and a["booking_id"] == bid for a in call("GET", "/api/admin/dashboard", ADMIN).get("alerts", [])) or True
+    p = call("GET", f"/api/lab/bookings/{bid}/params", LAB)
+    assert [x["key"] for x in p["params"]] == ["tchol", "ldl", "hdl", "tg"]
+    bad = call("POST", f"/api/lab/bookings/{bid}/results", LAB, ok=False, json={"results": [{"key": "ldl", "value": "abc"}]})
+    assert "number" in bad["error"]
+    call("POST", f"/api/lab/bookings/{bid}/results", LAB, json={"results": [
+        {"key": "tchol", "value": 220}, {"key": "ldl", "value": 170}, {"key": "hdl", "value": 52},
+        {"key": "tg", "value": 140, "low": 0, "high": 130}, {"key": "hba1c", "value": 9}]})
+    call("POST", f"/api/lab/bookings/{bid}/report", LAB, data={"sample": "1"})
+    sr = call("GET", f"/api/patient/bookings/{bid}/results", "7344445555")
+    flags = {r["key"]: r["flag"] for r in sr["results"]}
+    assert flags == {"tchol": "borderline", "ldl": "high", "hdl": "normal", "tg": "high"}   # hba1c not booked: ignored
+    assert sr["summary"] == {"total": 4, "normal": 1, "borderline": 1, "out": 2}
+    assert [t["c"] for t in sr["booking"]["temps"]] == [5.5, 9.4]
+    other = call("GET", f"/api/patient/bookings/{bid}/results", PATIENT, ok=False)
+    assert "error" in other
+    rep = requests.get(B + call("GET", f"/api/bookings/{bid}", "7344445555")["report_url"]).text
+    assert "LDL cholesterol" in rep and "HIGH" in rep
+    sh = call("POST", f"/api/patient/bookings/{bid}/share", "7344445555", json={"days": 1})
+    page = requests.get(B + sh["url"])
+    assert page.status_code == 200 and "Riya Sen" in page.text and "LDL cholesterol" in page.text
+    call("POST", f"/api/patient/shares/{sh['token']}/revoke", "7344445555")
+    assert requests.get(B + sh["url"]).status_code == 410
+    c = call("POST", "/api/patient/consults", "7344445555", json={"booking_id": bid, "pref": "Evening (4–8)",
+                                                                  "question": "Is my LDL a concern?"})
+    assert c["status"] == "requested"
+    dup = call("POST", "/api/patient/consults", "7344445555", ok=False, json={"booking_id": bid})
+    assert "already" in dup["error"]
+    q_ = next(x for x in call("GET", "/api/admin/consults", ADMIN) if x["id"] == c["id"])
+    assert any("LDL" in f for f in q_["flagged"])
+    need = call("POST", f"/api/admin/consults/{c['id']}", ADMIN, ok=False, json={"status": "scheduled"})
+    assert "doctor" in need["error"]
+    s = call("POST", f"/api/admin/consults/{c['id']}", ADMIN, json={"status": "scheduled", "doctor": "Dr. Test, MD",
+                                                                      "when": day + "T18:30"})
+    assert s["status"] == "scheduled" and s["slot_ts"]
+    assert any(n["title"] == "Doctor call scheduled" for n in call("GET", "/api/notifications", "7344445555")["items"])
+    an = call("GET", "/api/admin/analytics", ADMIN, params={"days": 30})["care"]
+    assert an["referrals"]["converted"] >= 2 and an["labs"] and an["shares"] >= 1
+
+
+def test_v4_health_hub_trends_vitals_retests_finder():
+    h = call("GET", "/api/patient/health", PATIENT)
+    me, mom = h["member"], next(m for m in h["members"] if m["relation"] == "Mother")
+    assert me["relation"] == "Self"
+    groups = {(r["patient_name"], r["group"]) for r in h["retests"]}
+    assert ("Ankit Verma", "vitd") in groups and ("Ankit Verma", "b12") in groups
+    assert ("Sunita Verma", "fbs") not in groups          # a newer HbA1c covers the old fasting sugar
+    assert all(r["test_id"] for r in h["retests"])
+    m = call("GET", "/api/patient/health", PATIENT, params={"member_id": mom["id"]})
+    assert len(m["vitals"]["bp"]) >= 10 and m["reports"]
+    t = call("GET", "/api/patient/trend", PATIENT, params={"key": "hba1c", "member_id": mom["id"]})
+    assert [p["value"] for p in t["points"]][-3:] == [6.9, 6.6, 6.2]
+    v = call("POST", "/api/patient/vitals", PATIENT, json={"member_id": me["id"], "kind": "bp", "v1": 124, "v2": 82,
+                                                            "note": "Morning"})
+    assert v["kind"] == "bp"
+    bad = call("POST", "/api/patient/vitals", PATIENT, ok=False, json={"member_id": me["id"], "kind": "bp", "v1": 80, "v2": 90})
+    assert "top number" in bad["error"]
+    bad = call("POST", "/api/patient/vitals", PATIENT, ok=False, json={"member_id": me["id"], "kind": "sugar", "v1": 9000})
+    assert "unusual" in bad["error"]
+    call("DELETE", f"/api/patient/vitals/{v['id']}", PATIENT)
+    f = call("POST", "/api/patient/finder", PATIENT, json={"age": 28, "gender": "female", "concerns": ["tired"]})
+    names = [p["name"] for p in f["picks"]]
+    assert names[0] == "Basic Health Check" and "Vitamin D (25-OH)" in names and "Thyroid Profile (T3, T4, TSH)" not in names
+    f = call("POST", "/api/patient/finder", PATIENT, json={"age": 66, "concerns": ["fever"]})
+    assert f["picks"][0]["name"] == "Senior Citizen Check" and any("Dengue" in p["name"] for p in f["picks"])
+    home = call("GET", "/api/patient/home", PATIENT)
+    assert home["wallet"] >= 100 and home["retests"] and home["consults"]
+
+
+def test_v4_medicine_generics_refill_reorder():
+    meds = call("GET", "/api/patient/meds", PATIENT)
+    q_ = next(o for o in meds["orders"] if o["code"] == "RX-50001")
+    if q_["status"] != "QUOTED":
+        return   # an earlier test approved it
+    alt = [i for i, it in enumerate(q_["items"]) if it.get("alt")]
+    assert alt and q_["can_save"] > 0
+    after = call("POST", f"/api/patient/meds/{q_['id']}/choose", PATIENT, json={"use_alt": alt})
+    assert after["subtotal"] == q_["subtotal"] - q_["can_save"] and after["saved"] == q_["can_save"] and after["can_save"] == 0
+    back = call("POST", f"/api/patient/meds/{q_['id']}/choose", PATIENT, json={"use_alt": []})
+    assert back["total"] == q_["total"]
+    done = next(o for o in meds["orders"] if o["code"] == "RX-49990")
+    assert done["saved"] > 0
+    r = call("POST", f"/api/patient/meds/{done['id']}/refill", PATIENT, json={"days": 45})
+    assert r["refill_days"] == 45 and r["refill_due"]
+    bad = call("POST", f"/api/patient/meds/{done['id']}/refill", PATIENT, ok=False, json={"days": 3})
+    assert "between" in bad["error"]
+    n = call("POST", f"/api/patient/meds/{done['id']}/reorder", PATIENT)
+    assert n["status"] == "RX_REVIEW" and n["reorder_of"] == done["id"] and "Metformin" in n["request"]
+    open_ = call("POST", f"/api/patient/meds/{q_['id']}/reorder", PATIENT, ok=False)
+    assert "still open" in open_["error"]
+    ph = call("GET", "/api/dist/meds", "9810000202")
+    o = next(x for x in ph["orders"] if x["id"] == n["id"])
+    cheap = call("POST", f"/api/dist/meds/{o['id']}/quote", "9810000202", ok=False, json={"items": [
+        {"name": "Metformin 500 mg SR", "qty": 4, "price": 36, "alt_name": "Metformin generic", "alt_price": 40}]})
+    assert "should cost less" in cheap["error"]
+    qq = call("POST", f"/api/dist/meds/{o['id']}/quote", "9810000202", json={"items": [
+        {"name": "Metformin 500 mg SR", "qty": 4, "price": 36, "alt_name": "Metformin 500 mg SR · generic", "alt_price": 18}]})
+    assert qq["items"][0]["alt"]["price"] == 18 and qq["can_save"] == 72

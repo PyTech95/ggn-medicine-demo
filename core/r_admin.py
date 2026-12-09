@@ -831,6 +831,7 @@ async def save_coupon(req: Request, u=Depends(superadmin)):
 # ------------------------------------------------------------------ analytics
 @router.get("/api/admin/analytics")
 def analytics(u=Depends(admin), days: int = 30):
+    from .r_health import care_insights
     days = max(7, min(90, days))
     start = day_start() - (days - 1) * 86400
     home = q("SELECT * FROM bookings WHERE type='home' AND created>=?", (start,))
@@ -896,7 +897,7 @@ def analytics(u=Depends(admin), days: int = 30):
                          "territory_id": zones[k]["territory_id"] if k in zones else None}
                         for k, v in sorted(by_zone.items(), key=lambda kv: -kv[1])],
             "by_lab": [{"id": k, "name": labs.get(k, k), **v} for k, v in sorted(by_lab.items())],
-            "payment_mix": dict(pm), "riders": riders}
+            "payment_mix": dict(pm), "riders": riders, "care": care_insights(start)}
 
 
 # ------------------------------------------------------------------ exports (CSV)
@@ -985,13 +986,20 @@ async def save_staff(req: Request, u=Depends(superadmin)):
 # ------------------------------------------------------------------ settings
 EDITABLE = ["slot_capacity", "offer_window", "geofence_m", "sim_speed", "max_jobs", "collection_fee", "free_above",
             "delivery_base", "delivery_per_km", "delivery_cold_fee", "per_job_incentive", "pickup_fee", "wider_fallback",
-            "sla_minutes", "med_delivery_fee", "med_free_above", "reminder_hour"]
+            "sla_minutes", "med_delivery_fee", "med_free_above", "reminder_hour", "referral_reward", "referral_welcome",
+            "wallet_max_pct", "temp_min", "temp_max"]
 
 
 @router.post("/api/admin/settings")
 async def save_settings(req: Request, u=Depends(superadmin)):
     body = await req.json()
-    for k, v in (body.get("settings") or {}).items():
+    sv = body.get("settings") or {}
+    try:
+        if float(sv.get("temp_min", setting("temp_min"))) >= float(sv.get("temp_max", setting("temp_max"))):
+            raise HTTPException(400, "The lowest box temperature must be below the highest")
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Box temperatures must be numbers")
+    for k, v in sv.items():
         if k in EDITABLE:
             try:
                 fv = float(v)
@@ -999,7 +1007,10 @@ async def save_settings(req: Request, u=Depends(superadmin)):
                 raise HTTPException(400, f"{k} must be a number")
             if fv < 0:
                 raise HTTPException(400, f"{k} cannot be negative")
+            if k == "wallet_max_pct" and fv > 100:
+                raise HTTPException(400, "Wallet share of a bill cannot be more than 100%")
             set_setting(k, str(fv))
+
     audit(u, "settings", json.dumps(body.get("settings") or {})[:300])
     return {"ok": True}
 

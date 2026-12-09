@@ -284,7 +284,7 @@ territory it belongs to; white dots are partner labs.</figcaption></figure>
 <li><h3>Book in a minute</h3><p>Pick tests or a package, the person, your address on the map and a time slot.</p></li>
 <li><h3>Collector arrives</h3><p>You get their name before the visit and can follow them live. Share your 4-digit code at the door.</p></li>
 <li><h3>Sealed and scanned</h3><p>Tubes go into a numbered box. The lab scans it and confirms the tube count with a one-time code.</p></li>
-<li><h3>Report on your phone</h3><p>Reports arrive by email and in the app, usually the same day.</p></li>
+<li><h3>Report on your phone</h3><p>Usually the same day, with every value explained against the lab’s range and compared with last time.</p></li>
 </ol></section>
 
 <section class="band"><div class="wrap pad"><div class="sec-head"><h2>Health packages</h2><a href="/tests#packages">All packages and tests</a></div>
@@ -296,6 +296,15 @@ territory it belongs to; white dots are partner labs.</figcaption></figure>
 a rider brings the medicines, usually within two hours. You pay online or in cash at the door, and hand over a one-time
 code so the parcel reaches only you.</p><p><a class="btn ghost" href="/medicines">How medicine orders work</a></p></div>
 </section>
+
+<section class="band"><div class="wrap pad two">
+<div><h2>Every result, explained</h2><p>The app shows each value next to the lab’s reference range, marks what is borderline
+or outside it in plain words, and compares it with your earlier tests on a simple chart. Keep your home BP, sugar and
+weight readings in the same place, for every family member.</p></div>
+<div><h2>What happens after the report</h2><p>Ask for a free call with a doctor about the report, or share it with your
+own doctor through a private link that expires. We remind you when a re-test is due and when medicines are about to run
+out, and the pharmacy can offer same-salt generics that cost less.</p></div>
+</div></section>
 
 <section class="wrap pad faq"><h2>Questions people ask</h2>{faq_html}</section>
 

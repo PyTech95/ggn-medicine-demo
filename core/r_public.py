@@ -314,7 +314,14 @@ def report_page(code: str, k: str = ""):
            "Vitamin D (25-OH)": [("25-OH Vitamin D", "ng/mL", 12, 45, "30 – 100")],
            "Vitamin B12": [("Vitamin B12", "pg/mL", 180, 700, "200 – 900")]}
     rows = ""
-    for t in jl(b["tests"]):
+    from . import health as H
+    saved = q("SELECT * FROM results WHERE booking_id=? ORDER BY id", (b["id"],))
+    for r in saved:
+        mark = "" if r["flag"] == "normal" else f" <b style='color:#A8261B'>{r['flag'].upper()}</b>"
+        rows += (f"<tr><td>{html.escape(H.PARAMS.get(r['key'], {}).get('group', '').upper())}</td><td>{html.escape(r['name'])}"
+                 f"</td><td><b>{H.fmt(r['key'], r['value'])}</b> {html.escape(r['unit'])}{mark}</td>"
+                 f"<td>{html.escape(H.range_text(r['key'], r['low'], r['high']))}</td></tr>")
+    for t in ([] if saved else jl(b["tests"])):
         for name, unit, lo, hi, rr in ref.get(t["name"], [(t["name"], "", 1, 1, "See lab note")]):
             val = round(rnd.uniform(lo, hi), 1) if hi != lo else "Normal"
             rows += (f"<tr><td>{html.escape(t['name'])}</td><td>{name}</td><td><b>{val}</b> {unit}</td>"

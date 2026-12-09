@@ -9,7 +9,8 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from . import config as C
 from . import geo
 from .auth import auth, need
-from .common import (code4, event, flags, get_b, next_code, notify, notify_patient, notify_role, today_ist, token,
+from .common import (code4, event, flags, get_b, log_temp, next_code, notify, notify_patient, notify_role,
+                     today_ist, token,
                      upd)
 from .db import now, q, x
 from .dispatch import dispatch, finish_job
@@ -94,6 +95,8 @@ async def lab_receive(req: Request, ul=Depends(lab_of)):
     tubes = int(body.get("tubes") or 0)
     if tubes < 1:
         raise HTTPException(400, "Count the tubes or boxes received")
+    if body.get("temp_c") not in (None, "") and b["type"] == "home":
+        log_temp(b, "lab", body.get("temp_c"), "lab")
     mismatch = tubes != b["tubes"]
     t = now()
     on_time = b["sla_deadline"] is None or t <= b["sla_deadline"]

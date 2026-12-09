@@ -31,8 +31,13 @@ def home(u=Depends(patient)):
     for a in addrs:
         a["serviceable"] = check_serviceable(a["lat"], a["lng"])
     unread = q("SELECT COUNT(*) AS n FROM notifications WHERE user_id=? AND read=0", (u["id"],), one=True)["n"]
+    from .health import retests, wallet_balance
     return {"user": u, "members": q("SELECT * FROM members WHERE user_id=? ORDER BY id", (u["id"],)),
-            "addresses": addrs, "bookings": [booking_view(b, "patient", light=True) for b in bks], "unread": unread}
+            "addresses": addrs, "bookings": [booking_view(b, "patient", light=True) for b in bks], "unread": unread,
+            "wallet": wallet_balance(u["id"]), "wallet_max_pct": int(setting("wallet_max_pct")),
+            "retests": retests(u["id"], within_days=14)[:3],
+            "consults": q("SELECT * FROM consults WHERE user_id=? AND status IN ('requested','scheduled') "
+                          "ORDER BY id DESC", (u["id"],))}
 
 
 @router.post("/api/patient/members")
@@ -154,6 +159,11 @@ async def create_booking(req: Request, u=Depends(patient)):
     coupon, disc = coupon_discount(b.get("coupon"), tests_total, u["id"])
     fee = fees_for(tests_total)
     amount = max(0, tests_total + fee - disc)
+    wallet_used = 0
+    if b.get("use_wallet"):
+        from .health import wallet_balance
+        wallet_used = max(0, min(wallet_balance(u["id"]), int(amount * setting("wallet_max_pct") / 100)))
+        amount -= wallet_used
     addr = ", ".join(p for p in [a["house"], a["floor"], a["landmark"]] if p)
     rec = dict(code=next_code(), type="home", vehicle="Bike", user_id=u["id"], member_id=m["id"], patient_name=m["name"],
                lab_id=int(b["lab_id"]), tests=json.dumps(tests), amount=amount, tests_total=tests_total,
@@ -162,10 +172,14 @@ async def create_booking(req: Request, u=Depends(patient)):
                status="PAYMENT_PENDING" if method != "cash" else "BOOKED", pay_method=method,
                pay_status={"online": "pending", "upi_qr": "pending", "cash": "cash_due"}[method],
                verify_code=code4(), handover_otp=code4(), track_token=token(), created=now(), updated=now(),
-               notes=(b.get("notes") or "")[:300])
+               notes=(b.get("notes") or "")[:300], wallet_used=wallet_used)
     bid = x(f"INSERT INTO bookings({','.join(rec.keys())}) VALUES({','.join('?' * len(rec))})", tuple(rec.values()))
     if coupon:
         x("UPDATE coupons SET used=used+1 WHERE code=?", (coupon,))
+    if wallet_used:
+        from .health import wallet_add
+        wallet_add(u["id"], -wallet_used, "used", f"Used on {rec['code']}", rec["code"])
+        event(bid, "patient", f"₹{wallet_used:,} paid from the Swansetu wallet")
     event(bid, "patient", f"Booking placed for {m['name']} at {sv['sector']} (zone {sv['zone_id']}, "
                           f"{sv['territory'] or 'territory'}), {d.isoformat()} {b['slot']}")
     out = {}
@@ -258,6 +272,10 @@ async def cancel(bid: int, req: Request, u=Depends(auth)):
           (" — refund waiting for Admin approval" if paid and b["amount"] else ""))
     if b["coupon"]:
         x("UPDATE coupons SET used=MAX(0,used-1) WHERE code=?", (b["coupon"],))
+    if b.get("wallet_used"):
+        from .health import wallet_add
+        wallet_add(b["user_id"], b["wallet_used"], "refund", f"Returned from cancelled {b['code']}", b["code"])
+        event(bid, "system", f"₹{b['wallet_used']:,} returned to the wallet")
     if b["rider_id"]:
         from .common import notify_rider
         notify_rider(b["rider_id"], "Job cancelled", f"{b['code']} was cancelled by the patient")

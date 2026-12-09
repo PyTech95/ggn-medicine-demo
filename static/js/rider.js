@@ -32,6 +32,7 @@ async function riderHome() {
         <div><span class="small muted">Earned today</span><b>${rupee(e.today)}</b></div></div>
       ${e.cash_in_hand ? `<div class="note amber small mt">Cash with you: <b>${rupee(e.cash_in_hand)}</b>. Deposit it at the office or it is adjusted in your next payout.</div>` : ''}
       ${d.demo ? `<div class="gps small mt"><span>Location: <b>${r.gps_mode === 'device' ? 'phone GPS' : 'simulated (demo)'}</b></span><button class="btn sm plain" onclick="gpsMode('${r.gps_mode === 'device' ? 'sim' : 'device'}')">${r.gps_mode === 'device' ? 'Use simulation' : 'Use my phone GPS'}</button></div>` : ''}
+      ${d.jobs.length ? `<button class="card bcard route-card" onclick="routeModal()"><div class="row"><div><b>Today’s route</b><div class="small muted">${d.jobs.length} stop${d.jobs.length > 1 ? 's' : ''} in visit order, shortest way between them</div></div><span class="pill teal">Open</span></div></button>` : ''}
       <div class="sec">New job offers</div>${d.offers.length ? d.offers.map(o => `<div class="card hl offer"><div class="row"><span class="pill ${o.type === 'home' ? 'green' : 'teal'}">${esc(typeLabel(o))}${o.vehicle === 'Van' ? ' · Van' : ''}</span>
           <span class="pill amber">Respond in <span class="count">${o.offer_left}s</span></span></div>
           ${o.offer_tier === 1 && o.type === 'home' ? '<div class="tiny muted mt">From a neighbouring territory: its rider is busy.</div>' : ''}
@@ -148,6 +149,7 @@ function riderStep(b) {
       <label class="f" for="boxid">${home ? 'Box' : 'Shipment'} QR / ID</label><div class="row gap"><input class="in" id="boxid" placeholder="e.g. BX-2210" style="text-transform:uppercase"><button class="btn ghost nowrap" onclick="scanQR('boxid')">Scan QR</button></div>
       ${S.cfg && S.cfg.demo ? '<button class="btn plain sm" onclick="fillNextBox()">Use next demo box label</button>' : ''}
       <label class="f" for="tubes">${home ? 'Tube count' : 'Box count'}</label><input class="in" id="tubes" inputmode="numeric" value="${home ? ((b.tests || []).reduce((s, t) => s + (t.tubes || 1), 0) || 1) : (b.boxes || 1)}">
+      ${home ? '<label class="f" for="tempc">Cool-box temperature (°C)</label><input class="in" id="tempc" inputmode="decimal" placeholder="Read the box thermometer, e.g. 6">' : ''}
       <label class="f" for="photo">Photo of the sealed ${home ? 'box' : 'boxes'}</label><input class="in" id="photo" type="file" accept="image/*" capture="environment">
       ${home && b.pay_method === 'cash' ? `<label class="chk mt"><input type="checkbox" id="cash"><div>I collected <b>${rupee(b.amount)}</b> cash</div></label>` : ''}
       <button class="btn green block mt" onclick="collect(${b.id})">${home ? 'Sample collected' : 'Boxes picked up'}</button></div>`;
@@ -209,7 +211,8 @@ async function collect(id) {
     if (!await act(() => api('POST', `/api/jobs/${id}/photo`, undefined, fd))) return;
   }
   const c = $('#cash');
-  const r = await jobAct(id, { action: 'collect', box_id: $('#boxid').value, tubes: parseInt($('#tubes').value) || 0, cash_collected: c ? c.checked : false });
+  const t = $('#tempc');
+  const r = await jobAct(id, { action: 'collect', box_id: $('#boxid').value, tubes: parseInt($('#tubes').value) || 0, cash_collected: c ? c.checked : false, temp_c: t ? t.value : '' });
   if (r) toast('Collected. Lab deadline timer started.');
 }
 function scanQR(targetId) {
@@ -225,4 +228,14 @@ function scanQR(targetId) {
 async function riderHelp() {
   $('#app').innerHTML = mobileShell('Help', 'Payouts, jobs, app problems', '<div id="rh">Loading…</div>', { nav: riderNav('help'), role: 'rider' });
   helpDesk('#rh', { head: '<div class="card warn"><b>Emergency on a job?</b><p class="small">Use the SOS button on the Jobs screen. Operations is alerted at once with your location.</p></div>' });
+}
+
+async function routeModal() {
+  const d = await act(() => api('GET', '/api/rider/route')); if (!d) return;
+  const K = { visit: ['Home visit', 'green'], lab: ['Lab handover', 'amber'], pickup: ['Pickup', 'teal'], drop: ['Delivery', 'teal'] };
+  modal(`<div class="row"><h3>Today’s route</h3><button class="btn sm plain" onclick="closeModal()">Close</button></div>
+    <p class="small muted">${d.stops.length} stop${d.stops.length === 1 ? '' : 's'} · about ${d.total_km} km and ${d.minutes} min of riding. Samples and parcels on board go first, then visits by slot, nearest next.</p>
+    <ol class="route">${d.stops.map((s, i) => `<li><a href="#/r/j/${s.id}" onclick="closeModal()"><span class="n">${i + 1}</span><div class="grow"><div class="row"><b>${esc(s.name || '')}</b><span class="pill ${K[s.kind][1]}">${K[s.kind][0]}</span></div>
+      <div class="tiny muted">${esc(s.code)} · ${esc(s.when || '')} · ${esc(s.detail || '')}</div><div class="tiny">${s.km >= 0.1 ? s.km + ' km from the ' + (i ? 'previous stop' : 'where you are') : 'You are here'}</div></div></a></li>`).join('') || '<li class="muted">No stops left today.</li>'}</ol>
+    ${d.maps_url ? `<a class="btn green block mt" href="${esc(d.maps_url)}" target="_blank" rel="noopener">Open the whole route in Google Maps</a>` : ''}`, { nofocus: true });
 }

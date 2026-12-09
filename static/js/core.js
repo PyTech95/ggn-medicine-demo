@@ -8,8 +8,9 @@ const rupee = n => '₹' + Math.round(Number(n || 0)).toLocaleString('en-IN');
 const TZ = { timeZone: 'Asia/Kolkata' };
 const fmtTime = ts => ts ? new Date(ts * 1000).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', ...TZ }) : '';
 const fmtDT = ts => ts ? new Date(ts * 1000).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', ...TZ }) : '';
-const fmtDate = d => d ? new Date(d + 'T00:00:00+05:30').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', ...TZ }) : '';
-const fmtDay = ts => ts ? new Date(ts * 1000).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', ...TZ }) : '';
+const yrOpt = dt => dt.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {};   // show the year only when it is not this year
+const fmtDate = d => { if (!d) return ''; const dt = new Date(d + 'T00:00:00+05:30'); return dt.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', ...yrOpt(dt), ...TZ }); };
+const fmtDay = ts => { if (!ts) return ''; const dt = new Date(ts * 1000); return dt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', ...yrOpt(dt), ...TZ }); };
 const initials = n => String(n || '').split(' ').map(x => x[0]).join('').slice(0, 2).toUpperCase();
 const LOGO = '<svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><rect width="48" height="48" rx="12" fill="#0E5E6F"/><path d="M24 8.5c-6.7 0-12.1 5.3-12.1 11.9 0 8.7 12.1 18.6 12.1 18.6s12.1-9.9 12.1-18.6C36.1 13.8 30.7 8.5 24 8.5z" fill="#fff"/><rect x="21.7" y="14.3" width="4.6" height="12.4" rx="1.2" fill="#15936B"/><rect x="17.8" y="18.2" width="12.4" height="4.6" rx="1.2" fill="#15936B"/></svg>';
 
@@ -251,6 +252,7 @@ const routes = [  // functions are looked up when the route runs, so every modul
   [/^#?\/?$/, () => landing()], [/^#\/go\/(\d+)$/, p => goLogin(p)], [/^#\/join$/, () => joinRider()],
   [/^#\/p(?:#reports)?$/, () => patientHome(), 'patient'], [/^#\/p\/book(?:\?test=(\d+))?$/, t => bookWizard(t), 'patient'], [/^#\/p\/b\/(\d+)$/, id => patientBooking(id), 'patient'],
   [/^#\/p\/meds$/, () => patientMeds(), 'patient'], [/^#\/p\/help$/, () => patientHelp(), 'patient'],
+  [/^#\/p\/health(?:\?m=(\d+))?$/, m => patientHealth(m), 'patient'], [/^#\/p\/r\/(\d+)$/, id => smartReport(id), 'patient'], [/^#\/p\/wallet$/, () => patientWallet(), 'patient'],
   [/^#\/r$/, () => riderHome(), 'rider'], [/^#\/r\/earnings$/, () => riderEarnings(), 'rider'], [/^#\/r\/j\/(\d+)$/, id => riderJob(id), 'rider'], [/^#\/r\/help$/, () => riderHelp(), 'rider'],
   [/^#\/lab(?:\/(\w+))?$/, t => labPage(t), 'lab'], [/^#\/admin(?:\/(\w+))?$/, t => adminPage(t), 'admin'], [/^#\/dist(?:\/(\w+))?$/, t => distPage(t), 'distributor'],
 ];

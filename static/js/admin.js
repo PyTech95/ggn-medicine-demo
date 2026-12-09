@@ -1,6 +1,6 @@
 'use strict';
 /* Super Admin panel */
-const ADMIN_TABS_ALL = [['live', 'Live operations'], ['zones', 'Zones and riders plan'], ['bookings', 'Bookings'], ['meds', 'Medicine orders'], ['riders', 'Riders'], ['partners', 'Labs and partners'], ['support', 'Support'],
+const ADMIN_TABS_ALL = [['live', 'Live operations'], ['zones', 'Zones and riders plan'], ['bookings', 'Bookings'], ['meds', 'Medicine orders'], ['riders', 'Riders'], ['partners', 'Labs and partners'], ['support', 'Support'], ['consults', 'Doctor calls'],
   ['finance', 'Finance'], ['coupons', 'Coupons'], ['analytics', 'Analytics'], ['staff', 'Staff and logs'], ['settings', 'Settings']];
 const isSuper = () => S.user && S.user.staff_role === 'super';
 const adminTabs = () => ADMIN_TABS_ALL.filter(([k]) => isSuper() || !['settings', 'staff'].includes(k));
@@ -55,7 +55,7 @@ async function adminPage(tab = 'live') {
   $('#app').innerHTML = deskShell('admin', { super: 'Super Admin', ops: 'Operations', finance: 'Finance' }[S.user.staff_role] || 'Admin', adminTabs(), tab, '<div id="adm">Loading…</div>');
   refreshBell();
   ({ live: adminLive, zones: adminZones, bookings: adminBookings, riders: adminRiders, partners: adminPartners, finance: adminFinance, coupons: adminCoupons,
-    analytics: adminAnalytics, staff: adminStaff, settings: adminSettings, support: adminSupport, meds: adminMeds })[tab]();
+    analytics: adminAnalytics, staff: adminStaff, settings: adminSettings, support: adminSupport, meds: adminMeds, consults: adminConsults })[tab]();
 }
 
 /* ------------------------------------------------------------ live operations */
@@ -447,6 +447,18 @@ async function adminAnalytics(days) {
       <div class="panel"><div class="ph">Busiest zones</div><div class="scroll-x"><table class="tbl"><thead><tr><th>Zone</th><th>Territory</th><th>Bookings</th></tr></thead><tbody>
         ${d.by_zone.slice(0, 12).map(z => `<tr><td><b>${esc(z.id)}</b> ${esc(z.name)}</td><td>${esc(z.territory_id || '')}</td><td>${z.bookings}</td></tr>`).join('')}</tbody></table></div>
         <div class="ph">Labs</div><div class="scroll-x"><table class="tbl"><thead><tr><th>Lab</th><th>Samples</th><th class="right">Tests billed</th></tr></thead><tbody>${d.by_lab.map(l => `<tr><td>${esc(l.name)}</td><td>${l.bookings}</td><td class="right">${rupee(l.revenue)}</td></tr>`).join('')}</tbody></table></div></div></div>`;
+  const c = d.care;
+  if (c) $('#anl').insertAdjacentHTML('beforeend', `<h2 class="mt2">Care and growth</h2>
+    <div class="kpis"><div class="kpi warn"><div class="l">Re-tests due (30 days)</div><div class="v">${c.retests_due}</div><div class="tiny muted">patients get app and email reminders</div></div>
+      <div class="kpi"><div class="l">Doctor calls</div><div class="v">${(c.consults.requested || 0) + (c.consults.scheduled || 0)}</div><div class="tiny muted">${c.consults.requested || 0} to schedule · ${c.consults.done || 0} done</div></div>
+      <div class="kpi"><div class="l">Reports shared with doctors</div><div class="v">${c.shares}</div></div><div class="kpi"><div class="l">Patients logging readings</div><div class="v">${c.vitals_users}</div></div>
+      <div class="kpi good"><div class="l">Referrals</div><div class="v">${c.referrals.joined}</div><div class="tiny muted">${c.referrals.converted} took a first test</div></div>
+      <div class="kpi"><div class="l">Wallet credit given</div><div class="v">${rupee(Object.entries(c.wallet).filter(([k]) => ['referral', 'welcome', 'cashback', 'admin'].includes(k)).reduce((a, [, v]) => a + v.amount, 0))}</div><div class="tiny muted">${rupee(Math.abs((c.wallet.used || {}).amount || 0))} used on bookings</div></div></div>
+    <div class="grid2"><div class="panel"><div class="ph">Labs: turnaround and quality</div><div class="scroll-x"><table class="tbl"><thead><tr><th>Lab</th><th>Samples</th><th>To lab</th><th>On time</th><th>Report</th><th>Rejected</th><th>Cool box out of range</th><th>Rating</th></tr></thead><tbody>
+      ${c.labs.map(l => `<tr><td><b>${esc(l.name)}</b></td><td>${l.samples}</td><td>${l.to_lab_min ?? '—'} min</td><td>${l.on_time_pct ?? '—'}%</td><td>${l.report_h ?? '—'} h</td><td>${l.rejected_pct ?? '—'}%</td><td>${l.temp_out ? `<span class="pill amber">${l.temp_out}</span>` : '0'}</td><td>${l.rating ? '★ ' + l.rating : '—'}</td></tr>`).join('')}</tbody></table></div></div>
+      <div class="panel"><div class="ph">Results most often outside the range</div><div class="pb" id="c5"></div><div class="pb tiny muted">Share of results outside the lab’s range, for tests with 3 or more results in this period. Useful for health camps and package design.</div></div></div>`);
+  if (c && $('#c5')) hbarChart($('#c5'), c.common_out.map(x => ({ label: x.name, value: x.pct, sub: `${x.out} of ${x.n}` })));
+  if (c && $('#c5') && c.common_out.length) $$('#c5 .hv').forEach((el, i) => { el.firstChild.textContent = c.common_out[i].pct + '%'; });
   columnChart($('#c1'), d.series.map(s => ({ label: lbl(s), value: s.bookings, tip: `<b>${lbl(s)}</b><br>${s.bookings} bookings${s.cancelled ? ` · ${s.cancelled} cancelled` : ''}<br>${s.deliveries} deliveries` })), { title: 'Home collections per day' });
   lineChart($('#c2'), d.series.map(s => ({ label: lbl(s), value: s.revenue })), { money: true, title: 'Revenue per day' });
   $('#c1t').innerHTML = `<table class="tbl"><thead><tr><th>Day</th><th>Bookings</th><th>Cancelled</th><th>Deliveries</th></tr></thead><tbody>${d.series.map(s => `<tr><td>${lbl(s)}</td><td>${s.bookings}</td><td>${s.cancelled}</td><td>${s.deliveries}</td></tr>`).join('')}</tbody></table>`;
@@ -489,7 +501,9 @@ async function adminSettings() {
     <div class="panel"><div class="ph">Fees and pay</div><div class="pb">
       ${inp('collection_fee', 'Home collection fee (₹)')}${inp('free_above', 'Free home collection above (₹)')}${inp('per_job_incentive', 'Default per-job pay for new riders (₹)')}${inp('pickup_fee', 'Clinic pickup fee charged to labs (₹)')}
       ${inp('delivery_base', 'Distributor delivery base fee (₹, first 3 km)')}${inp('delivery_per_km', 'Delivery fee per km after 3 km (₹)')}${inp('delivery_cold_fee', 'Cold-chain surcharge (₹)')}
-      ${inp('med_delivery_fee', 'Patient medicine order delivery fee (₹)')}${inp('med_free_above', 'Free medicine delivery above (₹)')}${inp('reminder_hour', 'Evening reminder hour (0–23, IST)', 'Patients with a visit tomorrow get a fasting reminder by app and email')}</div></div>
+      ${inp('med_delivery_fee', 'Patient medicine order delivery fee (₹)')}${inp('med_free_above', 'Free medicine delivery above (₹)')}
+      ${inp('referral_welcome', 'Welcome credit for a referred patient (₹)')}${inp('referral_reward', 'Referral reward after the friend’s first test (₹)')}${inp('wallet_max_pct', 'Wallet can pay up to (% of a bill)')}
+      ${inp('temp_min', 'Sample cool box: lowest °C')}${inp('temp_max', 'Sample cool box: highest °C', 'Readings outside this range raise an alert')}${inp('reminder_hour', 'Evening reminder hour (0–23, IST)', 'Patients with a visit tomorrow get a fasting reminder by app and email')}</div></div>
     <div class="panel"><div class="ph">Connected services</div><div class="pb">
       ${live(ig.payments, 'Payment gateway · Razorpay', 'RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET')}${live(ig.upi_qr, 'UPI QR to your bank', 'UPI_VPA')}
       ${live(ig.email, 'Email · any SMTP server', 'SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, MAIL_FROM')}
@@ -503,7 +517,7 @@ async function adminSettings() {
 }
 async function saveSettings() {
   const settings = {};
-  ['offer_window', 'slot_capacity', 'max_jobs', 'geofence_m', 'sla_minutes', 'sim_speed', 'collection_fee', 'free_above', 'per_job_incentive', 'pickup_fee', 'delivery_base', 'delivery_per_km', 'delivery_cold_fee', 'med_delivery_fee', 'med_free_above', 'reminder_hour'].forEach(k => { const el = $('#s_' + k); if (el) settings[k] = el.value; });
+  ['offer_window', 'slot_capacity', 'max_jobs', 'geofence_m', 'sla_minutes', 'sim_speed', 'collection_fee', 'free_above', 'per_job_incentive', 'pickup_fee', 'delivery_base', 'delivery_per_km', 'delivery_cold_fee', 'med_delivery_fee', 'med_free_above', 'reminder_hour', 'referral_welcome', 'referral_reward', 'wallet_max_pct', 'temp_min', 'temp_max'].forEach(k => { const el = $('#s_' + k); if (el) settings[k] = el.value; });
   settings.wider_fallback = $('#s_wider_fallback').checked ? 1 : 0;
   if (await act(() => api('POST', '/api/admin/settings', { settings }), 'Settings saved')) S.cfg = await api('GET', '/api/config');
 }
@@ -511,4 +525,28 @@ async function resetDemo() {
   if (await confirmBox('Reset demo data?', 'All bookings made during the demo are removed and everyone is logged out.', 'Reset')) {
     if (await act(() => api('POST', '/api/admin/reset'), 'Demo data reset')) { S.cfg = null; logout(); }
   }
+}
+
+/* ------------------------------------------------------------ doctor calls on reports */
+async function adminConsults() {
+  const rows = await act(() => api('GET', '/api/admin/consults')); if (!rows || !$('#adm')) return;
+  S.cons = rows;
+  const ST = { requested: ['To schedule', 'amber'], scheduled: ['Scheduled', 'teal'], done: ['Done', 'green'], cancelled: ['Cancelled', 'grey'] };
+  $('#adm').innerHTML = `<div class="d-head"><div><h1>Doctor calls</h1><div class="muted">Free report consultations patients ask for from the smart report. Assign a doctor and a time; the patient is told by app and email.</div></div></div>
+    <div class="panel"><div class="scroll-x"><table class="tbl"><thead><tr><th>Request</th><th>Patient</th><th>Report</th><th>Asked</th><th>Prefers</th><th>Status</th><th></th></tr></thead><tbody>
+    ${rows.map(c => `<tr><td><b>${esc(c.code)}</b><div class="tiny muted">${fmtDT(c.created)}</div></td><td>${esc(c.patient_name)}<div class="tiny muted">${esc(c.phone)}</div></td>
+      <td class="small">${c.booking_code ? esc(c.booking_code) : '—'}${c.flagged && c.flagged.length ? `<div class="tiny">${c.flagged.map(esc).join('<br>')}</div>` : c.summary ? '<div class="tiny muted">all in range</div>' : ''}</td>
+      <td class="small">${esc(c.question || '—')}</td><td class="small">${esc(c.pref)}</td><td><span class="pill ${ST[c.status][1]}">${ST[c.status][0]}</span>${c.status === 'scheduled' ? `<div class="tiny">${esc(c.doctor)}<br>${fmtDT(c.slot_ts)}</div>` : ''}</td>
+      <td class="nowrap">${['requested', 'scheduled'].includes(c.status) ? `<button class="btn sm" onclick="consultEdit(${c.id})">${c.status === 'requested' ? 'Schedule' : 'Update'}</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">No requests yet.</td></tr>'}</tbody></table></div></div>`;
+}
+function consultEdit(id) {
+  const c = S.cons.find(x => x.id === id);
+  const when = c.slot_ts ? new Date(c.slot_ts * 1000 + 330 * 60000).toISOString().slice(0, 16) : '';
+  modal(`<h3>${esc(c.code)} · ${esc(c.patient_name)}</h3><p class="small muted">${esc(c.question || 'No question added')} · prefers ${esc(c.pref)} · ${esc(c.phone)}</p>
+    <label class="f" for="cdoc">Doctor</label><input class="in" id="cdoc" value="${esc(c.doctor || '')}" placeholder="Dr. name, qualification">
+    <label class="f" for="cwhen">Call time (IST)</label><input class="in" id="cwhen" type="datetime-local" value="${when}">
+    <label class="f" for="cnote">Note (shown to the patient when closed)</label><input class="in" id="cnote" value="${esc(c.notes || '')}">
+    <div class="row mt"><button class="btn ghost red-t" id="ccan">Cancel request</button><div class="row gap">${c.status === 'scheduled' ? '<button class="btn ghost" id="cdone">Mark done</button>' : ''}<button class="btn" id="csave">Schedule and notify</button></div></div>`);
+  const send = async st => { if (await act(() => api('POST', `/api/admin/consults/${id}`, { status: st, doctor: $('#cdoc').value, when: $('#cwhen').value, notes: $('#cnote').value }), 'Saved')) { closeModal(); adminConsults(); } };
+  $('#csave').onclick = () => send('scheduled'); $('#ccan').onclick = () => send('cancelled'); if ($('#cdone')) $('#cdone').onclick = () => send('done');
 }

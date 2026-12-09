@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 
 from . import geo
 from .common import IST, SLOTS, code4, day_start, today_ist, token
-from .db import DEFAULT_SETTINGS, LOCK, conn, create_schema, now, q, x
+from .db import DEFAULT_SETTINGS, LOCK, conn, create_schema, jl, now, q, x
 
 AREAS = [("Sector 14", 28.4709, 77.0441), ("Sector 29", 28.4686, 77.0634), ("Sector 31", 28.4528, 77.0549),
          ("Sector 40", 28.4497, 77.0598), ("Sector 43", 28.4568, 77.0780), ("Sector 44", 28.4502, 77.0727),
@@ -197,6 +197,8 @@ def seed(force=False):
     create_schema()
     if q("SELECT COUNT(*) AS n FROM zones", one=True)["n"] and not force:
         ensure_admin()
+        if C.DEMO_MODE:
+            seed_v4()
         return
     rng = random.Random(42)
     t = now()
@@ -293,6 +295,7 @@ def seed(force=False):
     _history(rng, patients, did)
     _today(rng, did)
     _extras(t, did + 1)
+    seed_v4()
 
 
 def _area_name(la, ln):
@@ -697,3 +700,163 @@ def _extras(t, pharmacy_id):
                            email="hr@example.com", org="Example Tech Pvt Ltd, Cyber City", area="Cyber City",
                            message="Annual health check for 120 employees in January.", status="contacted",
                            note="Call fixed for Monday"))
+
+
+# ---------------------------------------------------------------- v4 demo: smart reports, trends, care and growth
+def seed_v4():
+    """Health history, readings, wallet, referral, doctor calls, medicine substitutes and cool-box temperatures so the
+    v4 screens have something real to show. Safe to run once on an existing demo database."""
+    from . import health as H
+    from .db import set_setting, setting_raw
+    if setting_raw("seed_v4") == "1":
+        return
+    set_setting("seed_v4", "1")
+    rng = random.Random(404)
+    t = now()
+    ankit = q("SELECT * FROM users WHERE phone='9810000001'", one=True)
+    if not ankit:
+        return
+    me = q("SELECT * FROM members WHERE user_id=? AND relation='Self'", (ankit["id"],), one=True)
+    mom = q("SELECT * FROM members WHERE user_id=? AND name='Sunita Verma'", (ankit["id"],), one=True)
+    home = q("SELECT * FROM addresses WHERE user_id=? ORDER BY id LIMIT 1", (ankit["id"],), one=True)
+    lab_tests = {r["name"]: r for r in q("SELECT * FROM tests WHERE lab_id=1")}
+
+    def past(member, names, days_ago, values, rating=5):
+        sel = [{k: lab_tests[n][k] for k in ("id", "name", "price", "fasting", "sla_min", "is_package", "tubes",
+                                                "includes")} for n in names]
+        tot = sum(s_["price"] for s_ in sel)
+        ts = t - days_ago * 86400
+        d0 = datetime.fromtimestamp(ts, IST).date().isoformat()
+        rec = dict(type="home", vehicle="Bike", user_id=ankit["id"], member_id=member["id"], patient_name=member["name"],
+                   lab_id=1, tests=json.dumps(sel), amount=tot, tests_total=tot, collection_fee=0, addr=home["house"],
+                   sector=home["sector"], zone_id=home["zone_id"], lat=home["lat"], lng=home["lng"],
+                   contact_main=ankit["phone"], slot_date=d0, slot="07:00–08:00", status="REPORT_READY",
+                   pay_method="online", pay_status="paid", rider_id=4, verify_code=code4(), handover_otp=code4(),
+                   created=ts - 86400, updated=ts, track_token=token(), box_id=f"BX-1{rng.randint(100, 999)}",
+                   tubes=len(sel), lab_tubes=len(sel), collected_at=ts - 5 * 3600, delivered_at=ts - 4 * 3600,
+                   sla_deadline=ts - 3 * 3600, report="sample", report_at=ts, report_token=token(), rating=rating,
+                   flags=json.dumps({"temps": [{"at": "collection", "c": round(rng.uniform(4.5, 6.5), 1),
+                                                "ts": ts - 5 * 3600, "out": False, "by": "rider"},
+                                               {"at": "lab", "c": round(rng.uniform(5.0, 7.0), 1),
+                                                "ts": ts - 4 * 3600, "out": False, "by": "lab"}]}))
+        bid = x(f"INSERT INTO bookings({','.join(rec)}) VALUES({','.join('?' * len(rec))})", tuple(rec.values()))
+        x("UPDATE bookings SET code=? WHERE id=?", (f"GGN-{10000 + bid}", bid))
+        for off, txt in [(26, "Booking placed and paid online"), (5, "Sample collected; cool box sealed"),
+                         (4, "Received at Partner Lab A with OTP; tube count matched"), (0, "Report uploaded")]:
+            x("INSERT INTO events(booking_id,ts,actor,text) VALUES(?,?,?,?)", (bid, ts - off * 3600, "system", txt))
+        H.save_results(q("SELECT * FROM bookings WHERE id=?", (bid,), one=True),
+                       [{"key": k, "value": v} for k, v in values.items()])
+        return bid
+
+    if mom:
+        past(mom, ["Diabetes Care"], 370, {"fbs": 138, "hba1c": 6.9, "creat": 0.9, "urea": 31, "uric": 6.1})
+        past(mom, ["Lipid Profile", "HbA1c"], 185, {"hba1c": 6.6, "tchol": 238, "ldl": 162, "hdl": 41, "tg": 210})
+        b1 = q("SELECT * FROM bookings WHERE user_id=? AND member_id=? AND status='REPORT_READY' AND report_at>?",
+               (ankit["id"], mom["id"], t - 3 * 86400), one=True)
+        if b1:
+            H.save_results(b1, [{"key": k, "value": v} for k, v in
+                                {"hba1c": 6.2, "tchol": 214, "ldl": 141, "hdl": 44, "tg": 172}.items()])
+            f = json.loads(b1["flags"] or "{}")
+            f["temps"] = [{"at": "collection", "c": 5.8, "ts": b1["collected_at"] or t, "out": False, "by": "rider"},
+                          {"at": "lab", "c": 6.4, "ts": b1["delivered_at"] or t, "out": False, "by": "lab"}]
+            x("UPDATE bookings SET flags=? WHERE id=?", (json.dumps(f), b1["id"]))
+            x("INSERT INTO consults(code,user_id,booking_id,member_id,patient_name,phone,pref,question,status,doctor,"
+              "slot_ts,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+              ("DC-2001", ankit["id"], b1["id"], mom["id"], mom["name"], ankit["phone"], "Morning (9–12)",
+               "Her HbA1c came down from 6.6 to 6.2. Should she continue the same medicine?", "scheduled",
+               "Dr. Meera Kapoor, MD (demo)", (datetime.combine(today_ist() + timedelta(days=1),
+                                                                datetime.min.time(), IST) + timedelta(hours=11,
+                                                                                                      minutes=30)).timestamp(),
+               t - 90 * 60, t - 60 * 60))
+        for i, (s1, s2) in enumerate([(148, 94), (146, 92), (142, 90), (139, 88), (136, 86), (134, 86), (131, 84),
+                                      (129, 82), (128, 82), (126, 80)]):
+            x("INSERT INTO vitals(user_id,member_id,kind,v1,v2,note,ts) VALUES(?,?,?,?,?,?,?)",
+              (ankit["id"], mom["id"], "bp", s1, s2, "Morning", t - (27 - i * 3) * 86400))
+        for i, v in enumerate([132, 128, 124, 121, 118, 116, 112]):
+            x("INSERT INTO vitals(user_id,member_id,kind,v1,v2,note,ts) VALUES(?,?,?,?,?,?,?)",
+              (ankit["id"], mom["id"], "sugar", v, None, "Fasting", t - (26 - i * 4) * 86400))
+    if me:
+        past(me, ["Full Body Check"], 250, {"hb": 14.6, "wbc": 7.2, "plt": 248, "rbc": 5.1, "tchol": 188, "ldl": 118,
+                                            "hdl": 46, "tg": 142, "alt": 34, "ast": 29, "bili": 0.8, "alb": 4.4,
+                                            "creat": 1.0, "urea": 27, "uric": 6.4, "tsh": 3.1, "t3": 122, "t4": 8.4,
+                                            "hba1c": 5.5, "vitd": 17.4, "b12": 246}, rating=4)
+        for i, w in enumerate([82.4, 81.9, 81.6, 81.0, 80.7, 80.2]):
+            x("INSERT INTO vitals(user_id,member_id,kind,v1,v2,note,ts) VALUES(?,?,?,?,?,?,?)",
+              (ankit["id"], me["id"], "weight", w, None, "", t - (50 - i * 10) * 86400))
+
+    # results for every other finished report in the demo history, about a quarter outside the range
+    for b in q("SELECT * FROM bookings WHERE type='home' AND status='REPORT_READY' AND id NOT IN "
+               "(SELECT DISTINCT booking_id FROM results)"):
+        rows = []
+        for k in H.params_for_tests(jl(b["tests"]) or []):
+            p = H.PARAMS[k]
+            lo, hi = p["low"], p["high"]
+            span = (hi - lo) or hi
+            v = rng.uniform(lo + span * 0.15, hi - span * 0.1) if rng.random() > 0.25 else \
+                (hi + span * rng.uniform(0.05, 0.4) if rng.random() > 0.35 or lo == 0 else max(0.1, lo - span * rng.uniform(0.05, 0.3)))
+            rows.append({"key": k, "value": round(v, p.get("dp", 1))})
+        if rows:
+            H.save_results(b, rows)
+    b3 = q("SELECT * FROM bookings WHERE box_id='BX-2203'", one=True)
+    if b3:
+        f = json.loads(b3["flags"] or "{}")
+        f["temps"] = [{"at": "collection", "c": 6.1, "ts": b3["collected_at"] or t, "out": False, "by": "rider"}]
+        x("UPDATE bookings SET flags=? WHERE id=?", (json.dumps(f), b3["id"]))
+    b2 = q("SELECT * FROM bookings WHERE box_id='BX-2202'", one=True)
+    if b2:
+        f = json.loads(b2["flags"] or "{}")
+        f["temps"] = [{"at": "collection", "c": 6.8, "ts": b2["collected_at"] or t, "out": False, "by": "rider"},
+                      {"at": "lab", "c": 9.6, "ts": b2["delivered_at"] or t, "out": True, "by": "lab"}]
+        x("UPDATE bookings SET flags=? WHERE id=?", (json.dumps(f), b2["id"]))
+        x("INSERT INTO alerts(ts,kind,text,booking_id,rider_id) VALUES(?,?,?,?,?)",
+          (b2["delivered_at"] or t, "temperature", f"{b2['code']}: cool box 9.6 °C at the lab (allowed 2–8 °C)",
+           b2["id"], b2["rider_id"]))
+
+    # wallet and referral: Neha joined with Ankit's code and has had her first test; Mohit has joined, test pending
+    x("UPDATE users SET ref_code='ANKIT250' WHERE id=?", (ankit["id"],))
+    neha = q("SELECT * FROM users WHERE phone='9810000002'", one=True)
+    mohit = q("SELECT * FROM users WHERE phone='9810000003'", one=True)
+    if neha:
+        x("UPDATE users SET referred_by=?, ref_rewarded=1 WHERE id=?", (ankit["id"], neha["id"]))
+        x("INSERT INTO wallet_tx(user_id,ts,amount,kind,note,ref) VALUES(?,?,?,?,?,?)",
+          (neha["id"], t - 20 * 86400, 100, "welcome", "Welcome credit from Ankit's invite", "ANKIT250"))
+        x("INSERT INTO wallet_tx(user_id,ts,amount,kind,note,ref) VALUES(?,?,?,?,?,?)",
+          (ankit["id"], t - 18 * 86400, 100, "referral", "Neha took their first test with us", ""))
+    if mohit:
+        x("UPDATE users SET referred_by=? WHERE id=?", (ankit["id"], mohit["id"]))
+        x("INSERT INTO wallet_tx(user_id,ts,amount,kind,note,ref) VALUES(?,?,?,?,?,?)",
+          (mohit["id"], t - 2 * 86400, 100, "welcome", "Welcome credit from Ankit's invite", "ANKIT250"))
+    x("INSERT INTO wallet_tx(user_id,ts,amount,kind,note,ref) VALUES(?,?,?,?,?,?)",
+      (ankit["id"], t - 240 * 86400, 150, "cashback", "Cashback on Full Body Check", ""))
+    x("INSERT INTO consults(code,user_id,booking_id,member_id,patient_name,phone,pref,question,status,created,updated) "
+      "VALUES(?,?,?,?,?,?,?,?,?,?,?)", ("DC-2002", neha["id"] if neha else ankit["id"], None, None,
+                                        neha["name"] if neha else "Neha Gupta", "9810000002", "Evening (4–8)",
+                                        "My HbA1c sample was rejected last time. Which tests should I repeat?",
+                                        "requested", t - 30 * 60, t - 30 * 60))
+
+    # medicine substitutes on the open quote, and a delivered order with a refill reminder
+    mo = q("SELECT * FROM med_orders WHERE code='RX-50001'", one=True)
+    if mo:
+        items = jl(mo["items"])
+        alts = {"Telmisartan 40 mg": ("Telmisartan 40 mg · generic", 58), "Atorvastatin 10 mg": ("Atorvastatin 10 mg · generic", 49)}
+        for it in items:
+            if it["name"] in alts:
+                it["alt"] = {"name": alts[it["name"]][0], "price": alts[it["name"]][1]}
+        x("UPDATE med_orders SET items=?, pharmacist_note=? WHERE id=?",
+          (json.dumps(items), "All items in stock. Same-salt generics can save you money; choose them before approving.",
+           mo["id"]))
+    if home and mom:
+        items = [{"name": "Metformin 500 mg SR", "pack": "Strip of 15", "qty": 4, "price": 36},
+                 {"name": "Telmisartan 40 mg · generic", "pack": "Strip of 15", "qty": 2, "price": 58,
+                  "orig": {"name": "Telmisartan 40 mg", "price": 145}}]
+        sub = sum(i["qty"] * i["price"] for i in items)
+        dl = t - 27 * 86400
+        ph = q("SELECT id FROM distributors WHERE retail=1 ORDER BY id LIMIT 1", one=True)
+        x("INSERT INTO med_orders(code,user_id,member_id,patient_name,address_id,addr,sector,lat,lng,zone_id,phone,"
+          "dist_id,rx,request,items,subtotal,delivery_fee,total,status,pay_method,pay_status,created,quoted_at,"
+          "approved_at,delivered_at,updated,refill_days,refill_due) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+          ("RX-49990", ankit["id"], mom["id"], mom["name"], home["id"], f"{home['house']}, {home['sector']}",
+           home["sector"], home["lat"], home["lng"], home["zone_id"], ankit["phone"], ph["id"] if ph else None,
+           json.dumps(["sample-rx"]), "Monthly diabetes and BP medicines", json.dumps(items), sub, 40, sub + 40,
+           "DELIVERED", "online", "paid", dl - 3 * 3600, dl - 2 * 3600, dl - 1.5 * 3600, dl, dl, 30,
+           (today_ist() + timedelta(days=1)).isoformat()))

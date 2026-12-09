@@ -9,7 +9,8 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from . import config as C
 from . import geo
 from .auth import auth, digits, need
-from .common import (ACTIVE, day_start, event, flags, get_b, notify, notify_patient, notify_role, rupee, set_flags,
+from .common import (ACTIVE, day_start, event, flags, get_b, log_temp, notify, notify_patient, notify_role, rupee,
+                     set_flags,
                      today_ist, upd)
 from .db import now, q, setting, x
 from .dispatch import accept_offer, active_jobs, dispatch, finish_job, neighbour_territories
@@ -228,6 +229,12 @@ async def job_action(bid: int, req: Request, r=Depends(rider_of)):
                 raise HTTPException(400, f"Collect ₹{b['amount']:,} cash and tick the box")
             kw.update(pay_status="cash_collected", cash_amount=b["amount"], cash_settled=0)
             extra = f"; ₹{b['amount']:,} cash collected"
+        if body.get("temp_c") not in (None, ""):
+            try:
+                if not -20 <= float(body["temp_c"]) <= 50:
+                    raise ValueError
+            except (TypeError, ValueError):
+                raise HTTPException(400, "Enter the box temperature in °C, for example 6")
         tests = json.loads(b["tests"] or "[]")
         sla = min([t["sla_min"] for t in tests] or [int(setting("sla_minutes"))]) if home else \
             max(30, round(((b["sla_deadline"] or now() + 7200) - now()) / 60))
@@ -235,6 +242,8 @@ async def job_action(bid: int, req: Request, r=Depends(rider_of)):
         event(bid, "rider", f"{'Sample collected' if home else 'Picked up'}; box {box} sealed, {count} "
                             f"{'tubes' if home else 'boxes'}{', photo saved' if b['photo'] else ''}{extra}. "
                             f"Lab deadline in {sla} min")
+        if home and body.get("temp_c") not in (None, ""):
+            log_temp(b, "collection", body.get("temp_c"), "rider")
         if home:
             notify_patient(get_b(bid), "collected")
         notify_role("lab", "Sample on the way", f"{box} ({b['code']}) collected; deadline in {sla} min",

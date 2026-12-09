@@ -341,3 +341,29 @@ table.mini td.r { text-align: right; white-space: nowrap; }
 @media (max-width: 640px) { .qrow { grid-template-columns: 1fr 1fr; } }
 .in-app .m-nav a { min-width: 0; flex: 1; }
 .m-nav a { min-width: 56px; }
+
+/* ---- v4: smart reports, health hub, wallet, route */
+.rbar { position: relative; height: 6px; border-radius: 6px; background: #EEF1F3; margin: 10px 0 4px; }
+.rbar .band { position: absolute; top: 0; bottom: 0; background: #BFE5D2; border-radius: 6px; }
+.rbar i { position: absolute; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: var(--ink); border: 2px solid #fff; box-shadow: 0 0 0 1px #C9D4DA; }
+.res-row { display: block; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.res-row .right { text-align: right; } .num, .big-num { font-variant-numeric: tabular-nums; }
+.big-num { font-size: 26px; font-weight: 800; color: var(--ink); letter-spacing: -.5px; }
+.big-num.light { color: #fff; font-size: 32px; }
+.res .note { margin: 8px 0 0; }
+.sumchips { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 8px; }
+.mchips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; }
+.mchips .chip { text-decoration: none; color: inherit; flex: none; }
+.mchips .chip.on { color: #fff; }
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+#vtabs { flex-wrap: nowrap; overflow-x: auto; }
+.grid-2 .tile { display: flex; flex-direction: column; gap: 2px; margin: 0; }
+.grid-2 .tile .ic { width: 34px; height: 34px; border-radius: 10px; background: #E6F1F1; color: var(--teal); display: grid; place-items: center; font-weight: 800; margin-bottom: 6px; }
+.chk.sm { padding: 6px 8px; margin-top: 6px; }
+.qalt { grid-column: 1 / -1; display: grid; grid-template-columns: auto 2fr 90px; gap: 6px; align-items: center; padding: 0 0 8px; border-bottom: 1px dashed var(--line); }
+@media (max-width: 640px) { .qalt { grid-template-columns: 1fr 1fr; } .qalt span { grid-column: 1 / -1; } }
+.route-card { display: block; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; border-left: 4px solid var(--teal); }
+ol.route { list-style: none; padding: 0; margin: 8px 0 0; }
+ol.route li a { display: flex; gap: 10px; padding: 10px 0; border-bottom: 1px solid #EEF3F5; color: inherit; text-decoration: none; }
+ol.route .n { width: 26px; height: 26px; border-radius: 50%; background: var(--teal); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 13px; flex: none; }
+details summary { cursor: pointer; color: var(--teal); padding: 6px 0; }

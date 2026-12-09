@@ -1,8 +1,33 @@
-# Swansetu · GGN Medicine Delivery System (v3)
+# Swansetu · GGN Medicine Delivery System (v4)
 
 Gurugram's shared network for home sample collection, lab handover and medicine delivery: a public website, a patient
 app, a rider app, a lab panel, a distributor and pharmacy panel and a Super Admin panel, all on one live system, with
 Android and iPhone apps.
+
+## New in v4
+
+- **Smart reports.** Labs enter result values with the report (ranges come pre-filled and are editable). Patients see
+  each value against the lab's range in plain words, what it measures, and the change since their last test. The lab
+  report page uses the same values.
+- **Trends and readings.** A health hub per family member: latest results, trend charts across visits, and home
+  readings for blood pressure, sugar, weight, pulse and SpO2.
+- **Re-test reminders.** Due dates from the last result (e.g. HbA1c in 3 months when out of range, yearly when in
+  range), a home-screen card with one-tap booking, and a daily app and email reminder.
+- **Share with a doctor.** A private link to the report that expires in 1, 7 or 30 days, with a WhatsApp button and a
+  view count. Patients can stop a link at any time.
+- **Free doctor call.** Patients ask from the smart report; Admin → Doctor calls schedules a doctor and time and the
+  patient is told by app and email.
+- **Checkup finder.** Four questions (age, gender, concerns) suggest a package and tests to book.
+- **Wallet and refer a friend.** A referral code per patient, welcome credit for the friend, a reward when the friend's
+  first sample is collected, wallet use at checkout (up to a set share of the bill) and instant return on cancellation.
+- **Medicines.** Pharmacies can offer a cheaper same-salt substitute on each line; patients switch per item and see
+  the saving. Refill reminders and one-tap reorder of a past order.
+- **Sample journey.** Riders record the cool-box temperature at collection and labs on arrival; readings outside the
+  set range raise an alert. Patients see the journey on the smart report.
+- **Rider route.** Today's stops in visit order with the shortest way between them, and the whole route in Google Maps.
+- **Admin insights.** Care and growth: re-tests due, doctor calls, shared reports, referrals and wallet, per-lab
+  turnaround and quality, and the results most often outside the range.
+- New settings: referral credits, wallet share of a bill, cool-box temperature range.
 
 ## New in v3
 

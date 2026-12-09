@@ -28,7 +28,7 @@ function labSamples(d) {
    ${show.map(b => `<tr><td><b>${esc(b.code)}</b>${b.parent_id ? '<div class="tiny muted">re-collection</div>' : ''}</td><td>${esc(b.patient_name)}<div class="tiny muted">${esc(b.sector)}${b.prescription_url ? ` · <a href="${esc(b.prescription_url)}" target="_blank" rel="noopener">prescription</a>` : ''}</div></td><td class="small">${b.type === 'home' ? esc(testsText(b)) : esc(b.boxes + ' boxes')}</td>
      <td class="small nowrap">${b.slot_date ? fmtDate(b.slot_date) : '—'}<div class="tiny muted">${esc(b.slot || '')}</div></td><td>${pill(b.status, b.type)}</td><td>${esc(b.box_id || '—')}</td><td class="small">${esc(b.rider ? b.rider.name : b.offer_rider ? 'Offered: ' + b.offer_rider : '—')}</td>
      <td class="small nowrap">${['COLLECTED', 'TO_LAB'].includes(b.status) ? esc(slaText(b)) : ''}</td>
-     <td class="nowrap">${b.status === 'DELIVERED' && b.type === 'home' ? `<button class="btn sm" onclick="reportModal(${b.id},'${esc(b.code)}')">Upload report</button> <button class="btn sm ghost" onclick="rejectModal(${b.id},'${esc(b.code)}')">Reject sample</button>` : b.status === 'REPORT_READY' && b.report_url ? `<a class="btn sm ghost" target="_blank" rel="noopener" href="${esc(b.report_url)}">View</a>` : ''}</td></tr>`).join('') || '<tr><td colspan="9" class="muted">Nothing here.</td></tr>'}</tbody></table></div></div>`;
+     <td class="nowrap">${b.status === 'DELIVERED' && b.type === 'home' ? `<button class="btn sm" onclick="reportModal(${b.id},'${esc(b.code)}')">Upload report</button> <button class="btn sm ghost" onclick="rejectModal(${b.id},'${esc(b.code)}')">Reject sample</button>` : b.status === 'REPORT_READY' && b.report_url ? `<a class="btn sm ghost" target="_blank" rel="noopener" href="${esc(b.report_url)}">View</a> <button class="btn sm plain" onclick="resultsModal(${b.id},'${esc(b.code)}')">Edit values</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="9" class="muted">Nothing here.</td></tr>'}</tbody></table></div></div>`;
 }
 function labReceive() {
   return `<div class="d-head"><div><h1>Receive a sample</h1><div class="muted">Scan the box, enter the rider’s handover OTP and count the tubes or boxes.</div></div></div>
@@ -36,6 +36,7 @@ function labReceive() {
     <label class="f" for="rbox">Box QR / ID</label><div class="row gap"><input class="in" id="rbox" placeholder="e.g. BX-2203" style="text-transform:uppercase"><button type="button" class="btn ghost nowrap" onclick="scanQR('rbox')">Scan QR</button></div>
     <label class="f" for="rotp">Handover OTP (shown in the rider app)</label><input class="in big" id="rotp" inputmode="numeric" maxlength="4" placeholder="••••">
     <label class="f" for="rtubes">Tubes or boxes counted at the lab</label><input class="in" id="rtubes" inputmode="numeric">
+    <label class="f" for="rtemp">Cool-box temperature on arrival (°C, home samples)</label><input class="in" id="rtemp" inputmode="decimal" placeholder="e.g. 6">
     <button class="btn green block mt">Confirm receipt</button>
     <p class="tiny muted mt">A count that does not match what the rider recorded raises an alert for Admin.</p></form></div>
   <div class="panel"><div class="ph">Coming to this lab now</div><div id="incoming" class="pb">Loading…</div></div></div>`;
@@ -46,27 +47,52 @@ function labIncoming(d) {
   return inc.map(b => `<div class="card"><div class="row"><b>${esc(b.box_id)}</b>${pill(b.status, b.type)}</div>
     <div class="small">${esc(b.code)} · ${esc(b.patient_name)} · ${esc(b.rider ? b.rider.name : '')}</div>
     <div class="small muted">${b.flags.at_lab ? '<b class="ok">Rider is at the lab</b>' : b.rider && b.rider.eta_min ? 'About ' + b.rider.eta_min + ' min away' : 'Not left yet'} · deadline ${esc(slaText(b))}</div>
-    ${b.demo_otp ? `<div class="demo-help mt">Demo helper: OTP <b>${esc(b.demo_otp)}</b>, count ${b.tubes} · <a href="#" onclick="event.preventDefault();$('#rbox').value='${esc(b.box_id)}';$('#rotp').value='${esc(b.demo_otp)}';$('#rtubes').value='${b.tubes}'">fill the form</a></div>` : ''}</div>`).join('');
+    ${b.demo_otp ? `<div class="demo-help mt">Demo helper: OTP <b>${esc(b.demo_otp)}</b>, count ${b.tubes} · <a href="#" onclick="event.preventDefault();$('#rbox').value='${esc(b.box_id)}';$('#rotp').value='${esc(b.demo_otp)}';$('#rtubes').value='${b.tubes}';$('#rtemp').value='6.2'">fill the form</a></div>` : ''}</div>`).join('');
 }
 async function receive() {
-  const r = await act(() => api('POST', '/api/lab/receive', { box_id: $('#rbox').value, otp: $('#rotp').value, tubes: parseInt($('#rtubes').value) || 0 }));
+  const r = await act(() => api('POST', '/api/lab/receive', { box_id: $('#rbox').value, otp: $('#rotp').value, tubes: parseInt($('#rtubes').value) || 0, temp_c: $('#rtemp').value }));
   if (!r) return;
   if (r.mismatch) toast(`Received ${r.code}, but the count did not match. Admin has been alerted.`, 'err');
   else toast(`Received ${r.code}${r.on_time ? ' on time' : ' after the deadline'}. Count matched.`);
-  ['rbox', 'rotp', 'rtubes'].forEach(i => { $('#' + i).value = ''; });
+  ['rbox', 'rotp', 'rtubes', 'rtemp'].forEach(i => { $('#' + i).value = ''; });
 }
-function reportModal(id, code) {
-  modal(`<h3>Upload report · ${esc(code)}</h3><p class="small muted">The patient is notified and sees the report in their app through a private link.</p>
-    <label class="f" for="rfile">Report file (PDF or image)</label><input class="in" type="file" id="rfile" accept=".pdf,image/*">
-    <div class="row mt"><button class="btn ghost" id="rsamp">Use a sample report</button><button class="btn green" id="rup">Upload</button></div>`);
+async function reportModal(id, code) {
+  const p = await act(() => api('GET', `/api/lab/bookings/${id}/params`)); if (!p) return;
+  modal(`<div class="row"><h3>Report · ${esc(code)}</h3><button class="btn sm plain" onclick="closeModal()">Close</button></div>
+    <p class="small muted">${esc(p.patient_name)}${p.age ? ' · ' + p.age + ' yrs' : ''}${p.gender ? ' · ' + esc(p.gender) : ''}. The patient is notified and sees the report through a private link.</p>
+    ${p.params.length ? `<div class="sec">Result values <span class="tiny muted">for the smart report and trends</span></div>${resultRows(p)}${p.demo ? '<button class="btn sm plain" onclick="fillDemoValues()">Fill sample values (demo)</button>' : ''}` : ''}
+    <label class="f" for="rfile">Signed report file (PDF or image)</label><input class="in" type="file" id="rfile" accept=".pdf,image/*">
+    <div class="row mt"><button class="btn ghost" id="rsamp">Use a sample report</button><button class="btn green" id="rup">Upload and notify</button></div>`, { wide: true, nofocus: true });
   const send = async sample => {
     const fd = new FormData();
     const f = $('#rfile').files[0];
     if (!sample && !f) return toast('Choose a file or use the sample report', 'err');
+    if (p.params.length && !await saveResults(id, true)) return;
     if (f && !sample) fd.append('file', f); fd.append('sample', sample ? '1' : '0');
     if (await act(() => api('POST', `/api/lab/bookings/${id}/report`, undefined, fd), 'Report uploaded; patient notified')) { closeModal(); route(); }
   };
   $('#rup').onclick = () => send(false); $('#rsamp').onclick = () => send(true);
+}
+function resultRows(p) {
+  return `<div class="scroll-x"><table class="tbl rtbl"><thead><tr><th>Parameter</th><th>Value</th><th>Unit</th><th>Range low</th><th>Range high</th></tr></thead><tbody>
+    ${p.params.map(r => `<tr data-k="${r.key}"><td><b>${esc(r.name)}</b></td><td><input class="in" style="width:96px" inputmode="decimal" value="${r.value ?? ''}" aria-label="${esc(r.name)} value"></td><td class="small">${esc(r.unit)}</td>
+      <td><input class="in" style="width:80px" inputmode="decimal" value="${r.low ?? ''}" aria-label="${esc(r.name)} range low"></td><td><input class="in" style="width:80px" inputmode="decimal" value="${r.high ?? ''}" aria-label="${esc(r.name)} range high"></td></tr>`).join('')}</tbody></table></div>
+    <p class="tiny muted">Ranges come filled with common adult ranges. Change them to your lab’s own range for this patient; the patient sees your range.</p>`;
+}
+async function saveResults(id, quiet) {
+  const results = $$('.rtbl tbody tr').map(tr => { const f = $$('input', tr); return { key: tr.dataset.k, value: f[0].value, low: f[1].value, high: f[2].value }; });
+  return act(() => api('POST', `/api/lab/bookings/${id}/results`, { results }), quiet ? '' : 'Values saved');
+}
+function fillDemoValues() {
+  $$('.rtbl tbody tr').forEach(tr => { const f = $$('input', tr); const lo = parseFloat(f[1].value) || 0, hi = parseFloat(f[2].value) || 1; const out = Math.random() < 0.25;
+    const v = out ? hi * (1.05 + Math.random() * 0.25) : lo + (hi - lo) * (0.2 + Math.random() * 0.6); f[0].value = hi < 10 ? v.toFixed(1) : Math.round(v); });
+}
+async function resultsModal(id, code) {
+  const p = await act(() => api('GET', `/api/lab/bookings/${id}/params`)); if (!p) return;
+  if (!p.params.length) return toast('These tests have no numeric values to enter', 'err');
+  modal(`<div class="row"><h3>Result values · ${esc(code)}</h3><button class="btn sm plain" onclick="closeModal()">Close</button></div>${resultRows(p)}
+    <div class="row mt"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn green" id="rsv">Save values</button></div>`, { wide: true, nofocus: true });
+  $('#rsv').onclick = async () => { if (await saveResults(id)) closeModal(); };
 }
 async function rejectModal(id, code) {
   const reason = await promptBox(`Reject sample · ${code}`, 'Reason', { options: S.lab.reject_reasons, text: 'The sample is closed without a report and the patient gets a free re-collection. They choose the time in their app.', yes: 'Reject and arrange re-collection', cls: 'red' });

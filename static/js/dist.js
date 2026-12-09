@@ -200,10 +200,11 @@ async function pharmacyOrders() {
 function quoteModal(id) {
   const o = S.pmo.orders.find(x => x.id === id), prods = S.pmo.products || [];
   const items = o.items.length ? o.items : [{ name: '', pack: '', qty: 1, price: '' }];
-  const line = (i, k) => `<div class="qrow" data-k="${k}"><input class="in" list="qprods" placeholder="Medicine" value="${esc(i.name)}" aria-label="Medicine">
+  const line = (i, k) => `<div class="qrow" data-k="${k}"><input class="in" list="qprods" placeholder="Medicine" value="${esc(i.orig ? i.orig.name : i.name)}" aria-label="Medicine">
     <input class="in" placeholder="Pack" value="${esc(i.pack || '')}" aria-label="Pack"><input class="in" type="number" min="1" value="${i.qty}" aria-label="Quantity">
-    <input class="in" type="number" min="0" step="0.5" placeholder="₹ each" value="${i.price}" aria-label="Price each"><label class="tiny"><input type="checkbox" ${i.cold ? 'checked' : ''}> Cold</label>
-    <button class="btn sm plain" onclick="this.parentNode.remove();quoteTotal()" aria-label="Remove">✕</button></div>`;
+    <input class="in" type="number" min="0" step="0.5" placeholder="₹ each" value="${i.orig ? i.orig.price : i.price}" aria-label="Price each"><label class="tiny"><input type="checkbox" ${i.cold ? 'checked' : ''}> Cold</label>
+    <button class="btn sm plain" onclick="this.parentNode.remove();quoteTotal()" aria-label="Remove">✕</button>
+    <div class="qalt"><span class="tiny muted">Cheaper same-salt substitute (optional)</span><input class="in" placeholder="e.g. Telmisartan 40 mg · generic" value="${esc(i.alt ? i.alt.name : i.orig ? i.name : '')}" aria-label="Substitute name"><input class="in" type="number" min="0" step="0.5" placeholder="₹ each" value="${i.alt ? i.alt.price : i.orig ? i.price : ''}" aria-label="Substitute price each"></div></div>`;
   modal(`<div class="row"><h3>Quote for ${esc(o.code)}</h3><button class="btn sm plain" onclick="closeModal()">Close</button></div>
     <div class="small">${esc(o.patient_name)} · ${esc(o.addr || o.sector || '')}</div>
     ${o.request ? `<div class="note small mt">Patient wrote: ${esc(o.request)}</div>` : ''}
@@ -212,7 +213,7 @@ function quoteModal(id) {
     <div class="sec">Medicines</div><div id="qlines">${items.map(line).join('')}</div>
     <button class="btn sm ghost" id="qadd">+ Add medicine</button>
     <div class="row gap mt"><div class="grow"><label class="f" for="qdisc">Discount ₹</label><input class="in" id="qdisc" type="number" min="0" value="${o.discount || 0}"></div>
-      <div class="grow"><label class="f" for="qnote">Note to the patient</label><input class="in" id="qnote" value="${esc(o.pharmacist_note || '')}" placeholder="e.g. Generic available on request"></div></div>
+      <div class="grow"><label class="f" for="qnote">Note to the patient</label><input class="in" id="qnote" value="${esc(o.pharmacist_note || '')}" placeholder="e.g. Generics offered below can save you money"></div></div>
     <div class="sumbar mt" id="qsum"></div>
     <div class="row mt"><button class="btn ghost red-t" id="qrej">Decline order</button><button class="btn" id="qgo">Send quote</button></div>`, { wide: true });
   $('#qadd').onclick = () => { $('#qlines').insertAdjacentHTML('beforeend', line({ name: '', pack: '', qty: 1, price: '' }, Date.now())); quoteTotal(); };
@@ -223,7 +224,7 @@ function quoteModal(id) {
   });
   quoteTotal();
   $('#qgo').onclick = async () => {
-    const items = $$('#qlines .qrow').map(r => { const f = $$('input', r); return { name: f[0].value, pack: f[1].value, qty: f[2].value, price: f[3].value, cold: f[4].checked }; });
+    const items = $$('#qlines .qrow').map(r => { const f = $$('input', r); return { name: f[0].value, pack: f[1].value, qty: f[2].value, price: f[3].value, cold: f[4].checked, alt_name: f[5].value, alt_price: f[6].value }; });
     if (await act(() => api('POST', `/api/dist/meds/${id}/quote`, { items, discount: $('#qdisc').value, note: $('#qnote').value }), 'Quote sent to the patient')) { closeModal(); pharmacyOrders(); }
   };
   $('#qrej').onclick = async () => {
