@@ -431,6 +431,7 @@ async function patientBooking(id) {
     const b = await api('GET', '/api/bookings/' + id).catch(() => null);
     if (!b || !$('#bh')) return;
     S.cur = b;
+    nativeRemind(b);
     $('.m-top .s').textContent = b.code;
     $('#bh').innerHTML = `<div class="card"><div class="row"><div><div class="small muted">${esc(b.code)}</div><h3 style="font-size:17px">${esc(b.patient_name)}</h3></div>${pill(b.status)}</div>
       <div class="small mt">${b.slot_date ? fmtDate(b.slot_date) + ', ' + esc(b.slot) : 'Time not chosen yet'} · ${esc(b.lab ? b.lab.name : '')}</div><div class="small muted">${esc(testsText(b))}</div>

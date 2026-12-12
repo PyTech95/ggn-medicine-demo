@@ -1,6 +1,6 @@
 # XcodeGen spec for the Swansetu iPhone apps (Patient and Rider).
 #   brew install xcodegen && cd ios && xcodegen && open Swansetu.xcodeproj
-# Change APP_BASE below (or pass APP_BASE=https://your-domain.in to xcodebuild) when the domain is live.
+# The apps open https://swansetu.com. App Store builds: .github/workflows/ios-appstore.yml
 name: Swansetu
 options:
   bundleIdPrefix: com.pytechdigital.swansetu
@@ -9,7 +9,7 @@ options:
   createIntermediateGroups: true
 settings:
   base:
-    APP_BASE: https://swansetu-ggn.onrender.com
+    APP_BASE: https://swansetu.com
     MARKETING_VERSION: "3.0"
     CURRENT_PROJECT_VERSION: "3"
     SWIFT_VERSION: "5.0"
@@ -51,6 +51,24 @@ targets:
         NSPhotoLibraryUsageDescription: Choose a prescription or report photo to upload.
         NSLocationWhenInUseUsageDescription: Your location pins the collection address and, for riders, shows operations where you are on a job.
         LSApplicationQueriesSchemes: [tel, mailto, upi, phonepe, paytmmp, tez, gpay]
+        NSFaceIDUsageDescription: Face ID keeps your reports and bookings private when you turn on the app lock.
+        UIApplicationShortcutItems:
+          - UIApplicationShortcutItemType: com.pytechdigital.swansetu.book
+            UIApplicationShortcutItemTitle: Book a test
+            UIApplicationShortcutItemIconSymbolName: plus.circle
+            UIApplicationShortcutItemUserInfo: {route: "#/p/book"}
+          - UIApplicationShortcutItemType: com.pytechdigital.swansetu.health
+            UIApplicationShortcutItemTitle: My reports
+            UIApplicationShortcutItemIconSymbolName: doc.text.magnifyingglass
+            UIApplicationShortcutItemUserInfo: {route: "#/p/health"}
+          - UIApplicationShortcutItemType: com.pytechdigital.swansetu.meds
+            UIApplicationShortcutItemTitle: Order medicines
+            UIApplicationShortcutItemIconSymbolName: pills
+            UIApplicationShortcutItemUserInfo: {route: "#/p/meds"}
+          - UIApplicationShortcutItemType: com.pytechdigital.swansetu.help
+            UIApplicationShortcutItemTitle: Help
+            UIApplicationShortcutItemIconSymbolName: questionmark.circle
+            UIApplicationShortcutItemUserInfo: {route: "#/p/help"}
   Rider:
     templates: [SwansetuApp]
     settings:
@@ -76,3 +94,4 @@ targets:
         NSPhotoLibraryUsageDescription: Choose a prescription or report photo to upload.
         NSLocationWhenInUseUsageDescription: Your location pins the collection address and, for riders, shows operations where you are on a job.
         LSApplicationQueriesSchemes: [tel, mailto, upi, phonepe, paytmmp, tez, gpay]
+        NSFaceIDUsageDescription: Face ID keeps your jobs and patient details private when you turn on the app lock.

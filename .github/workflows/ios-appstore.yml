@@ -1,0 +1,105 @@
+name: iOS App Store upload
+
+# Builds the one Swansetu iPhone app (every role; the login decides the screens), signs it for the App Store with
+# Apple's cloud-managed distribution certificate and uploads it to App Store Connect (TestFlight / review).
+# Needs three repository secrets, added by the account owner in GitHub → Settings → Secrets and variables → Actions:
+#   ASC_KEY_ID      App Store Connect API key ID (Users and Access → Integrations → Team Keys, Admin access)
+#   ASC_ISSUER_ID   Issuer ID shown on the same page
+#   ASC_KEY_P8      full text of the downloaded AuthKey_XXXX.p8 file
+# The app record for com.pytechdigital.swansetu must already exist in App Store Connect.
+
+on:
+  workflow_dispatch:
+    inputs:
+      team_id:
+        description: 'Apple Developer Team ID (10 characters)'
+        required: true
+      version:
+        description: 'Version shown on the App Store'
+        required: false
+        default: '3.0'
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  upload:
+    runs-on: macos-latest
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      TEAM_ID: ${{ inputs.team_id }}
+      APP_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use the newest Xcode on the runner
+        run: |
+          X=$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -n 1)
+          sudo xcode-select -s "$X"
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: App Store Connect API key
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          if [ -z "$ASC_KEY_P8" ] || [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_ISSUER_ID" ]; then
+            echo "::error::Add the ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_P8 repository secrets first."; exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/keys"
+          printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8"
+          echo "KEY_PATH=$RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8" >> "$GITHUB_ENV"
+          echo "BUILD_NO=$(( ${{ github.run_number }} + 10 ))" >> "$GITHUB_ENV"
+
+      - name: Archive, sign and upload
+        working-directory: ios
+        run: |
+          set -o pipefail
+          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH"
+                -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          COMMON=(-project Swansetu.xcodeproj -scheme Patient -configuration Release
+                  -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Swansetu.xcarchive"
+                  MARKETING_VERSION="$APP_VERSION" CURRENT_PROJECT_VERSION="$BUILD_NO" DEVELOPMENT_TEAM="$TEAM_ID")
+
+          cat > "$RUNNER_TEMP/export.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$TEAM_ID</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>uploadSymbols</key><true/>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          EOF
+
+          upload() {
+            xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Swansetu.xcarchive" \
+              -exportOptionsPlist "$RUNNER_TEMP/export.plist" -exportPath "$RUNNER_TEMP/export" "${AUTH[@]}" \
+              2>&1 | tail -n 40
+          }
+
+          echo "== Build $APP_VERSION ($BUILD_NO) for team $TEAM_ID"
+          # 1) unsigned archive, signed with the cloud distribution certificate while exporting
+          if xcodebuild "${COMMON[@]}" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO archive 2>&1 | tail -n 25 && upload; then
+            echo "Uploaded build $BUILD_NO"; exit 0
+          fi
+          # 2) fallback: archive signed for development, then re-sign for the App Store while exporting
+          echo "== Retrying with a signed archive"
+          rm -rf "$RUNNER_TEMP/Swansetu.xcarchive"
+          xcodebuild "${COMMON[@]}" CODE_SIGN_STYLE=Automatic "${AUTH[@]}" archive 2>&1 | tail -n 25
+          upload
+          echo "Uploaded build $BUILD_NO"
+
+      - name: Remove the key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/keys"

@@ -94,6 +94,24 @@ function promptBox(title, label, opts = {}) {
     $('#pbyes').onclick = () => { const v = $('#pbv').value; closeModal(); res(v); };
   });
 }
+/* Inside the iPhone app: a local reminder an hour before the collector's slot (replaced if the slot changes,
+   removed if the visit is cancelled). Elsewhere SwansetuNative does not exist and this does nothing. */
+const REMIND_ST = ['PAYMENT_PENDING', 'BOOKED', 'OFFERED', 'ASSIGNED', 'CONFIRMING', 'CONFIRMED', 'UNREACHABLE'];
+function nativeRemind(b) {
+  const N = window.SwansetuNative; if (!N || !b) return;
+  const id = 'collect-' + b.id;
+  const live = !!(b.slot_date && b.slot && REMIND_ST.includes(b.status));
+  const key = live ? b.slot_date + ' ' + b.slot : 'off';
+  S.remind = S.remind || {};
+  if (S.remind[id] === key) return;
+  S.remind[id] = key;
+  if (!live) { N.cancel(id); return; }
+  const start = String(b.slot).split(/[–-]/)[0].trim();
+  const at = new Date(`${b.slot_date}T${start}:00+05:30`).getTime() - 3600 * 1000;
+  if (!isFinite(at)) return;
+  N.remind({ id, at, route: '#/p/b/' + b.id, title: 'Sample collection in 1 hour',
+    body: `${b.code}: your collector comes between ${b.slot}. Please be at the address with your ID ready.` });
+}
 async function shareLink(path, title) {
   const url = location.origin + path;
   try { if (navigator.share) { await navigator.share({ title, url }); return; } } catch (e) { return; }

@@ -5,16 +5,18 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     private var web: WKWebView!
     private let spinner = UIActivityIndicatorView(style: .large)
     private let brand = UIColor(named: "Brand") ?? UIColor(red: 0.055, green: 0.369, blue: 0.435, alpha: 1)
+    private var bridge: NativeBridge!
+    private var pendingRoute: String?
 
     /// Full URL the app opens, from Info.plist ("$(APP_BASE)/app?app=patient").
     private lazy var startURL: URL = {
         let s = (Bundle.main.object(forInfoDictionaryKey: "AppURL") as? String) ?? ""
-        return URL(string: s) ?? URL(string: "https://swansetu-ggn.onrender.com/app?app=patient")!
+        return URL(string: s) ?? URL(string: "https://swansetu.com/app?app=all")!
     }()
 
     private var siteHost: String { Self.bare(startURL.host) }
 
-    private static func bare(_ h: String?) -> String {
+    static func bare(_ h: String?) -> String {
         let h = (h ?? "").lowercased()
         return h.hasPrefix("www.") ? String(h.dropFirst(4)) : h
     }
@@ -30,6 +32,10 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         config.mediaTypesRequiringUserActionForPlayback = []
         config.websiteDataStore = .default()               // keeps the login between launches
         config.applicationNameForUserAgent = "SwansetuApp/3.0 iOS"
+        bridge = NativeBridge(siteHost: siteHost)
+        bridge.host = self
+        config.userContentController.addUserScript(NativeBridge.script)
+        config.userContentController.add(bridge, name: NativeBridge.name)
 
         web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = self
@@ -59,10 +65,42 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
             spinner.centerYAnchor.constraint(equalTo: view.centerYAnchor),
         ])
         spinner.startAnimating()
-        web.load(URLRequest(url: startURL))
+        web.load(URLRequest(url: url(for: pendingRoute)))
+        pendingRoute = nil
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        WelcomeViewController.presentIfNeeded(from: self)
+    }
+
+    // MARK: routes (quick actions and reminder taps)
+
+    /// Only in-app hash routes such as "#/p/book" or "#/p/b/42".
+    static func isRoute(_ r: String) -> Bool {
+        r.range(of: "^#/[A-Za-z0-9/_-]*$", options: .regularExpression) != nil
+    }
+
+    private func url(for route: String?) -> URL {
+        guard let route, Self.isRoute(route),
+              var c = URLComponents(url: startURL, resolvingAgainstBaseURL: false) else { return startURL }
+        c.fragment = String(route.dropFirst())
+        return c.url ?? startURL
+    }
+
+    /// Opens a screen of the web app; before the web view exists, the route is kept for the first load.
+    func open(route: String) {
+        guard Self.isRoute(route) else { return }
+        guard isViewLoaded, let web else { pendingRoute = route; return }
+        if !web.isLoading, let u = web.url, Self.bare(u.host) == siteHost, u.path == startURL.path {
+            web.evaluateJavaScript("location.hash = '\(route)';", completionHandler: nil)
+        } else {
+            web.load(URLRequest(url: url(for: route)))
+        }
     }
 
     @objc private func reload(_ sender: UIRefreshControl) {
+        NativeBridge.haptic("light")
         if web.url == nil || web.url?.scheme == "about" {
             web.load(URLRequest(url: startURL))
         } else {
