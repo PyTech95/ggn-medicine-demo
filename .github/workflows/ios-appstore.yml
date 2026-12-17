@@ -9,6 +9,8 @@ name: iOS App Store upload
 # The app record for com.pytechdigital.swansetu must already exist in App Store Connect.
 
 on:
+  push:
+    tags: ['ios-release-*']     # a tag starts the upload without a workflow on the default branch
   workflow_dispatch:
     inputs:
       team_id:
@@ -29,8 +31,8 @@ jobs:
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-      TEAM_ID: ${{ inputs.team_id }}
-      APP_VERSION: ${{ inputs.version }}
+      TEAM_ID: ${{ inputs.team_id || 'B38XS68W4W' }}
+      APP_VERSION: ${{ inputs.version || '1.0' }}
     steps:
       - uses: actions/checkout@v4
 
