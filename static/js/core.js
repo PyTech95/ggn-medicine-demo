@@ -147,13 +147,18 @@ const typeLabel = b => b.type === 'home' ? 'Home collection' : b.type === 'trans
 
 /* ------------------------------------------------------------ maps */
 const GGN = [28.452, 77.062];
+/* OpenStreetMap's tile servers refuse requests without a referrer ("Access blocked" tiles), so the tiles always
+   send the site's origin, and use the single tile host OSM asks apps to use. */
+const OSM_TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const OSM_OPTS = { maxZoom: 19, referrerPolicy: 'strict-origin-when-cross-origin',
+  attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors' };
 function mkMap(id, center = GGN, zoom = 12) {
   const el = document.getElementById(id);
   if (!el) return null;
   if (S.maps[id]) return S.maps[id];
   if (!window.L) { el.innerHTML = '<div class="map-off">Map could not load. Check the internet connection.</div>'; return null; }
   const m = L.map(el, { zoomControl: true, attributionControl: true, zoomSnap: 0.25 }).setView(center, zoom);
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap contributors' }).addTo(m);
+  L.tileLayer(OSM_TILES, OSM_OPTS).addTo(m);
   S.maps[id] = m; S.layers[id] = L.layerGroup().addTo(m);
   return m;
 }

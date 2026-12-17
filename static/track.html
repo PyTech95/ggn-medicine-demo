@@ -55,7 +55,7 @@
     document.getElementById('st').innerHTML = head;
     const steps = dl ? DLV : HOME, idx = (dl ? ORDER_D : ORDER)[d.status] ?? 0;
     document.getElementById('steps').innerHTML = steps.map(([s, l], i) => `<li class="${i < idx || (i === idx && i === steps.length - 1) ? 'done' : i === idx ? 'cur' : ''}"><span class="b">${i < idx || (i === idx && i === steps.length - 1) ? '✓' : ''}</span>${l}</li>`).join('');
-    if (!map) { map = L.map('map').setView([d.lat, d.lng], 14); L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap contributors' }).addTo(map); layer = L.layerGroup().addTo(map); }
+    if (!map) { map = L.map('map').setView([d.lat, d.lng], 14); L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, referrerPolicy: 'strict-origin-when-cross-origin', attribution: '© OpenStreetMap contributors' }).addTo(map); layer = L.layerGroup().addTo(map); }
     layer.clearLayers();
     const pts = [];
     const dest = dl ? [d.drop_lat, d.drop_lng] : [d.lat, d.lng];

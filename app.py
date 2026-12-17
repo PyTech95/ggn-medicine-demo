@@ -72,7 +72,8 @@ async def head_as_get(request: Request, call_next):
 async def headers(request: Request, call_next):
     resp = await call_next(request)
     resp.headers["X-Content-Type-Options"] = "nosniff"
-    resp.headers["Referrer-Policy"] = "same-origin"
+    # other sites see only "https://swansetu.com/" (OpenStreetMap blocks map tiles requested without a referrer)
+    resp.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     if request.url.path.startswith("/api/"):
         resp.headers["Cache-Control"] = "no-store"
     return resp
