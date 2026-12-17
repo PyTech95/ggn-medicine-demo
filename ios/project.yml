@@ -22,6 +22,9 @@ targetTemplates:
   SwansetuApp:
     type: application
     platform: iOS
+    settings:
+      base:
+        TARGETED_DEVICE_FAMILY: "1"   # iPhone only (XcodeGen's target default would add iPad)
     sources:
       - path: Shared
     scheme: {}
@@ -46,10 +49,11 @@ targets:
         UIStatusBarStyle: UIStatusBarStyleLightContent
         UIViewControllerBasedStatusBarAppearance: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIRequiresFullScreen: true
         ITSAppUsesNonExemptEncryption: false
         NSCameraUsageDescription: The camera scans sample-box QR codes and takes photos of prescriptions and deliveries.
         NSPhotoLibraryUsageDescription: Choose a prescription or report photo to upload.
-        NSLocationWhenInUseUsageDescription: Your location pins the collection address and, for riders, shows operations where you are on a job.
+        NSLocationWhenInUseUsageDescription: Your location shows labs and medical shops near you, pins the collection or delivery address and, for riders, shows operations where you are on a job.
         LSApplicationQueriesSchemes: [tel, mailto, upi, phonepe, paytmmp, tez, gpay]
         NSFaceIDUsageDescription: Face ID keeps your reports and bookings private when you turn on the app lock.
         UIApplicationShortcutItems:
@@ -89,9 +93,10 @@ targets:
         UIStatusBarStyle: UIStatusBarStyleLightContent
         UIViewControllerBasedStatusBarAppearance: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIRequiresFullScreen: true
         ITSAppUsesNonExemptEncryption: false
         NSCameraUsageDescription: The camera scans sample-box QR codes and takes photos of prescriptions and deliveries.
         NSPhotoLibraryUsageDescription: Choose a prescription or report photo to upload.
-        NSLocationWhenInUseUsageDescription: Your location pins the collection address and, for riders, shows operations where you are on a job.
+        NSLocationWhenInUseUsageDescription: Your location shows labs and medical shops near you, pins the collection or delivery address and, for riders, shows operations where you are on a job.
         LSApplicationQueriesSchemes: [tel, mailto, upi, phonepe, paytmmp, tez, gpay]
         NSFaceIDUsageDescription: Face ID keeps your jobs and patient details private when you turn on the app lock.
