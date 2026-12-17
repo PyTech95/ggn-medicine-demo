@@ -10,7 +10,7 @@ name: iOS App Store upload
 
 on:
   push:
-    tags: ['ios-release-*']     # a tag starts the upload without a workflow on the default branch
+    branches: [ios-release]     # pushing this branch starts the upload (the workflow is not on the default branch)
   workflow_dispatch:
     inputs:
       team_id:
