@@ -18,7 +18,7 @@ async function ensureLocation() {
   if (r.lat) { S.locOk = true; S.loc = r; try { localStorage.setItem('ggn_loc', JSON.stringify(r)); } catch (e) { /* ignore */ } return true; }
   if (r.err === 'unavailable' || r.err === 'none') { S.locOk = true; return true; }   // no GPS fix right now: do not lock anyone out
   const B = BRAND();
-  $('#app').innerHTML = `<div class="m-wrap"><div class="m-shell" style="background:#fff"><div class="app-hero">${LOGO}<h1>Turn on location</h1>
+  $('#app').innerHTML = `<div class="m-wrap"><div class="m-shell" style="background:#fff"><div class="app-hero">${LOGO_FULL}<h1>Turn on location</h1>
     <p>${esc(B.name)} needs your location to find the nearest collector, lab and medicine shop and to pin your address.</p></div>
     <div class="m-body"><div class="card"><b>How to allow it</b><ol class="small">
       <li>Open your phone’s <b>Settings</b>.</li><li>Find <b>${esc(B.name)}</b> (on Android: Apps → ${esc(B.name)} → Permissions).</li>
@@ -39,7 +39,7 @@ async function appEntry() {
   if (APP_ROLE) return appLogin();
   const B = BRAND();
   const acc = S.cfg && S.cfg.demo ? await api('GET', '/api/demo/accounts').catch(() => []) : [];
-  $('#app').innerHTML = `<div class="m-wrap"><div class="m-shell" style="background:#fff"><div class="app-hero">${LOGO}<h1>${esc(B.name)}</h1><p>Home sample collection and medicines in ${esc(B.city)}.</p></div>
+  $('#app').innerHTML = `<div class="m-wrap"><div class="m-shell" style="background:#fff"><div class="app-hero">${LOGO_FULL}<h1 class="vh">${esc(B.name)}</h1><p>Home sample collection and medicines in ${esc(B.city)}.</p></div>
     <div class="m-body"><div class="small muted">Who are you?</div>
       <div class="col doors">${Object.entries(DOORS).map(([k, [t, s, i]]) => `<button class="card bcard door" onclick="doorLogin('${k}')"><span class="ic" aria-hidden="true">${i}</span><div class="grow"><b>${esc(t)}</b><div class="small muted">${esc(s)}</div></div><span aria-hidden="true">›</span></button>`).join('')}</div>
       <button class="btn plain block mt" onclick="doorLogin('rider')">Rider or staff? Log in here</button>
@@ -51,7 +51,7 @@ function doorLogin(kind) {
   if (kind === 'patient') return appLogin();
   const B = BRAND();
   const title = kind === 'rider' ? 'Rider and staff login' : DOORS[kind] ? DOORS[kind][0] : 'Partner login';
-  $('#app').innerHTML = `<div class="m-wrap"><div class="m-shell" style="background:#fff"><div class="app-hero ${kind === 'rider' ? 'rider' : ''}">${LOGO}<h1>${esc(title)}</h1>
+  $('#app').innerHTML = `<div class="m-wrap"><div class="m-shell" style="background:#fff"><div class="app-hero ${kind === 'rider' ? 'rider' : ''}">${LOGO_FULL}<h1>${esc(title)}</h1>
     <p>${kind === 'rider' ? 'Use the mobile number registered with us.' : `Log in with the ID and password ${esc(B.name)} gave you. New partners are added by our team after a tie-up.`}</p></div>
     <div class="m-body"><form id="pwf" onsubmit="event.preventDefault();pwLogin()"><label class="f" for="pid">Mobile number or email (your ID)</label><input class="in" id="pid" autocomplete="username" maxlength="120" required>
       <label class="f" for="ppw">Password</label><input class="in" id="ppw" type="password" autocomplete="current-password" required>

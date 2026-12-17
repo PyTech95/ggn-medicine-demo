@@ -1,10 +1,11 @@
 /* Swansetu web app service worker: the app shell loads fast and opens offline; live data (/api) always comes from
    the network. Scope: /app */
-const CACHE = 'swansetu-app-v26';
-const SHELL = ['/app', '/static/style.css?v=26', '/static/js/core.js?v=26', '/static/js/charts.js?v=26',
-  '/static/js/patient.js?v=26', '/static/js/rider.js?v=26', '/static/js/lab.js?v=26', '/static/js/dist.js?v=26',
-  '/static/js/admin.js?v=26', '/static/js/support.js?v=26', '/static/js/health.js?v=26', '/static/js/v5.js?v=26', '/static/vendor/leaflet/leaflet.js',
-  '/static/vendor/leaflet/leaflet.css', '/static/icon.svg', '/static/icon-512.png'];
+const CACHE = 'swansetu-app-v27';
+const SHELL = ['/app', '/static/style.css?v=27', '/static/js/core.js?v=27', '/static/js/charts.js?v=27',
+  '/static/js/patient.js?v=27', '/static/js/rider.js?v=27', '/static/js/lab.js?v=27', '/static/js/dist.js?v=27',
+  '/static/js/admin.js?v=27', '/static/js/support.js?v=27', '/static/js/health.js?v=27', '/static/js/v5.js?v=27', '/static/vendor/leaflet/leaflet.js',
+  '/static/vendor/leaflet/leaflet.css', '/static/icon.svg', '/static/icon-512.png', '/static/brand/mark.svg?v=1',
+  '/static/brand/logo-full.svg?v=1'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).catch(() => null).then(() => self.skipWaiting()));

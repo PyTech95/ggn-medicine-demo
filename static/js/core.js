@@ -12,7 +12,8 @@ const yrOpt = dt => dt.getFullYear() !== new Date().getFullYear() ? { year: 'num
 const fmtDate = d => { if (!d) return ''; const dt = new Date(d + 'T00:00:00+05:30'); return dt.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', ...yrOpt(dt), ...TZ }); };
 const fmtDay = ts => { if (!ts) return ''; const dt = new Date(ts * 1000); return dt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', ...yrOpt(dt), ...TZ }); };
 const initials = n => String(n || '').split(' ').map(x => x[0]).join('').slice(0, 2).toUpperCase();
-const LOGO = '<svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><rect width="48" height="48" rx="12" fill="#0E5E6F"/><path d="M24 8.5c-6.7 0-12.1 5.3-12.1 11.9 0 8.7 12.1 18.6 12.1 18.6s12.1-9.9 12.1-18.6C36.1 13.8 30.7 8.5 24 8.5z" fill="#fff"/><rect x="21.7" y="14.3" width="4.6" height="12.4" rx="1.2" fill="#15936B"/><rect x="17.8" y="18.2" width="12.4" height="4.6" rx="1.2" fill="#15936B"/></svg>';
+const LOGO = '<img class="logo-m" src="/static/brand/mark.svg?v=1" alt="" aria-hidden="true">';   // swan and bridge, for headers
+const LOGO_FULL = '<img class="logo-f" src="/static/brand/logo-full.svg?v=1" alt="Swan Setu">';   // with the name, for login screens
 
 const APP = new URLSearchParams(location.search).get('app');  // 'all' (one app, login decides) | 'patient' | 'rider' inside the mobile apps
 const APP_ROLE = APP && APP !== 'all' ? APP : null;            // the app is locked to this role
@@ -350,7 +351,7 @@ async function landing() {
 }
 function prodLogin() {
   const B = BRAND();
-  $('#app').innerHTML = `<div class="m-wrap"><div class="m-shell" style="background:#fff"><div class="app-hero">${LOGO}<h1>${esc(B.name)}</h1><p>${esc(B.tagline)}</p></div>
+  $('#app').innerHTML = `<div class="m-wrap"><div class="m-shell" style="background:#fff"><div class="app-hero">${LOGO_FULL}<h1 class="vh">${esc(B.name)}</h1><p>${esc(B.tagline)}</p></div>
     <div class="m-body"><div id="otpbox"><label class="f" for="ph">Mobile number or email</label><input class="in" id="ph" maxlength="120" placeholder="98xxxxxxxx or name@email.com" autocomplete="username" onkeydown="if(event.key==='Enter')reqOtp()">
     <button class="btn block mt" onclick="reqOtp()">Get OTP</button></div><button class="btn plain block" onclick="doorLogin('shop')">Partner? Log in with ID and password</button>
     <p class="tiny muted mt">Log in with your registered mobile number or email. We send a one-time code to your email.</p>
@@ -366,7 +367,7 @@ async function appLogin() {
     : rider ? acc.filter(a => a.role === 'rider') : acc.filter(a => a.role === 'patient');
   const roleLabel = u => ({ patient: 'Patient', rider: (u.title || 'Rider') + (u.territory_id ? ' · ' + u.territory_id : ''), lab: 'Lab', distributor: u.title || 'Distributor', admin: 'Admin' })[u.role] || u.role;
   $('#app').innerHTML = `<div class="m-wrap"><div class="m-shell" style="background:#fff">
-    <div class="app-hero ${rider ? 'rider' : ''}">${LOGO}<h1>${esc(B.name)}${rider ? ' Rider' : ''}</h1>
+    <div class="app-hero ${rider ? 'rider' : ''}">${LOGO_FULL}<h1 class="${rider ? '' : 'vh'}">${esc(B.name)}${rider ? ' Rider' : ''}</h1>
       <p>${rider ? 'Jobs, pickups, deliveries and handovers for the field team.' : all ? 'Home sample collection and medicines in ' + esc(B.city) + '. Patients, riders and partners log in here.' : 'Home sample collection in ' + esc(B.city) + ', booked in a minute.'}</p></div>
     <div class="m-body">
       <div id="otpbox"><label class="f" for="ph">Mobile number or email</label><input class="in" id="ph" maxlength="120" placeholder="98xxxxxxxx or name@email.com" autocomplete="username" onkeydown="if(event.key==='Enter')reqOtp()">
@@ -433,7 +434,7 @@ async function verifyOtp(ident, name, signupEmail) {
 /* public rider application */
 function joinRider() {
   const B = BRAND();
-  $('#app').innerHTML = `<div class="m-wrap"><div class="m-shell" style="background:#fff"><div class="app-hero rider">${LOGO}<h1>Ride with ${esc(B.name)}</h1><p>Steady work in your own area of ${esc(B.city)}, paid per km and per job, every week.</p></div>
+  $('#app').innerHTML = `<div class="m-wrap"><div class="m-shell" style="background:#fff"><div class="app-hero rider">${LOGO_FULL}<h1>Ride with ${esc(B.name)}</h1><p>Steady work in your own area of ${esc(B.city)}, paid per km and per job, every week.</p></div>
     <div class="m-body"><form id="jf" onsubmit="event.preventDefault();sendApplication()">
       <label class="f" for="jn">Full name</label><input class="in" id="jn" name="name" required autocomplete="name">
       <label class="f" for="jp">Mobile number</label><input class="in" id="jp" name="phone" inputmode="numeric" maxlength="10" required>

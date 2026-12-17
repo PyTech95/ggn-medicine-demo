@@ -140,10 +140,7 @@ def hex_map(highlight=None, labs=True, small=False):
 
 
 # ------------------------------------------------------------------ layout
-LOGO = ('<svg viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="12" fill="#0E5E6F"/><path '
-        'd="M24 8.5c-6.7 0-12.1 5.3-12.1 11.9 0 8.7 12.1 18.6 12.1 18.6s12.1-9.9 12.1-18.6C36.1 13.8 30.7 8.5 24 8.5z" '
-        'fill="#fff"/><rect x="21.7" y="14.3" width="4.6" height="12.4" rx="1.2" fill="#15936B"/><rect x="17.8" '
-        'y="18.2" width="12.4" height="4.6" rx="1.2" fill="#15936B"/></svg>')
+LOGO = ('<img class="logo-full" src="/static/brand/logo-full.svg?v=1" width="92" height="54" alt="Swan Setu logo">')
 NAV = [("/tests", "Tests & packages"), ("/medicines", "Medicines"), ("/areas", "Areas"), ("/partners", "Partners"),
        ("/contact", "Contact")]
 
@@ -172,14 +169,14 @@ def page(req, title, desc, body, path="/", jsonld=None, active="", noindex=False
 <script>if(location.hash.indexOf('#/')===0)location.replace('/app'+location.search+location.hash);</script>
 </head><body>{demo}
 <header class="top"><div class="wrap row">
-<a class="brand" href="/">{LOGO}<span>{E(B['name'])}</span></a>
+<a class="brand" href="/" aria-label="{E(B['name'])} home">{LOGO}<span class="vh">{E(B['name'])}</span></a>
 <nav class="nav" id="nav">{nav}</nav>
 <div class="top-cta"><a class="login" href="/app">Log in</a><a class="btn" href="/app#/p/book">Book a test</a>
 <button class="menu" aria-label="Menu" aria-expanded="false" onclick="toggleNav(this)">Menu</button></div>
 </div></header>
 <main id="main">{body}</main>
 <footer class="foot"><div class="wrap fgrid">
-<div><a class="brand" href="/">{LOGO}<span>{E(B['name'])}</span></a>
+<div><a class="brand" href="/" aria-label="{E(B['name'])} home">{LOGO}<span class="vh">{E(B['name'])}</span></a>
 <p>{E(B['company'])}<br>Home sample collection and medicine delivery in {E(B['city'])}.</p>
 <p>Call <a href="tel:{E(re.sub(r'[^0-9+]', '', B['support_phone']))}">{E(B['support_phone'])}</a><br>
 <a href="mailto:{E(B['support_email'])}">{E(B['support_email'])}</a><br>7 am to 9 pm, every day</p></div>

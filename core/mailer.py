@@ -87,8 +87,10 @@ content="width=device-width,initial-scale=1"><title>{esc(title)}</title></head>
  style="padding:24px 12px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:580px">
 <tr><td style="padding:0 4px 14px"><table role="presentation" cellpadding="0" cellspacing="0"><tr>
- <td style="width:34px;height:34px;background:{TEAL};border-radius:9px;text-align:center;color:#fff;font-weight:800;
- font-size:18px">+</td><td style="padding-left:10px;font-size:18px;font-weight:800;color:{INK}">{esc(B['name'])}</td>
+{(f'<td><img src="{site}/static/brand/logo-email.png" width="120" height="71" alt="{esc(B["name"])}" '
+   f'style="display:block;border:0"></td>') if site else
+  (f'<td style="width:34px;height:34px;background:{TEAL};border-radius:9px;text-align:center;color:#fff;font-weight:800;'
+   f'font-size:18px">+</td><td style="padding-left:10px;font-size:18px;font-weight:800;color:{INK}">{esc(B["name"])}</td>')}
 </tr></table></td></tr>
 <tr><td style="background:#fff;border-radius:16px;padding:28px 26px;border:1px solid {LINE}">
 <h1 style="margin:0 0 14px;font-size:21px;line-height:1.3;color:{INK}">{esc(title)}</h1>

@@ -52,6 +52,9 @@ p { margin: 0 0 1em; }
 .brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; color: var(--ink);
   font: 800 1.3rem var(--display); letter-spacing: -0.02em; }
 .brand svg { width: 34px; height: 34px; }
+.brand .logo-full { height: 64px; width: auto; display: block; }
+.foot .brand .logo-full { height: 64px; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .nav { display: flex; gap: 4px; margin-left: 12px; }
 .nav a { color: var(--ink); text-decoration: none; padding: 8px 12px; border-radius: 10px; font-weight: 700; font-size: .97rem; }
 .nav a:hover, .nav a[aria-current] { background: var(--paper); color: var(--teal); }

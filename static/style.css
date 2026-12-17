@@ -115,6 +115,7 @@ button.bcard.acc { width: 100%; text-align: left; cursor: pointer; font: inherit
 .m-top .t { font-weight: 750; font-size: 16px; } .m-top .s { font-size: 12.5px; opacity: .85; }
 .brand-s { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .brand-s svg { width: 34px; height: 34px; border-radius: 9px; background: #fff; padding: 2px; flex: none; }
+.brand-s .logo-m { width: 66px; height: 34px; border-radius: 9px; background: #fff; padding: 3px 5px; flex: none; object-fit: contain; }
 .m-body { padding: 14px; }
 .m-nav { position: fixed; bottom: 0; width: 100%; max-width: 440px; background: #fff; border-top: 1px solid var(--line-2);
   display: flex; justify-content: space-around; padding: 8px 0 calc(8px + env(safe-area-inset-bottom)); z-index: 1100; }
@@ -155,6 +156,7 @@ button.bcard.acc { width: 100%; text-align: left; cursor: pointer; font: inherit
 .d-side { background: var(--teal); color: #CFE6EA; padding: 18px 14px; position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; overflow-y: auto; }
 .d-brand { display: flex; gap: 10px; align-items: center; color: #fff; margin-bottom: 22px; }
 .d-brand svg { width: 38px; height: 38px; background: #fff; border-radius: 10px; padding: 2px; }
+.d-brand .logo-m { width: 74px; height: 38px; background: #fff; border-radius: 10px; padding: 4px 6px; object-fit: contain; flex: none; }
 .d-brand b { display: block; font-size: 17px; } .d-brand span { font-size: 12px; opacity: .85; }
 .d-side nav a { display: block; color: #CFE6EA; padding: 9px 12px; border-radius: 9px; margin-bottom: 3px; font-weight: 550; text-decoration: none; }
 .d-side nav a.on, .d-side nav a:hover { background: rgba(255,255,255,.14); color: #fff; }
@@ -252,6 +254,7 @@ button.bcard.acc { width: 100%; text-align: left; cursor: pointer; font: inherit
 .hero .wm { font-size: 22px; font-weight: 800; letter-spacing: -.2px; } .hero .k { font-size: 13px; opacity: .85; }
 .hero-logo { display: flex; align-items: center; gap: 12px; }
 .hero-logo svg { width: 46px; height: 46px; background: #fff; border-radius: 12px; padding: 3px; }
+.hero-logo .logo-m { width: 92px; height: 46px; background: #fff; border-radius: 12px; padding: 5px 8px; object-fit: contain; }
 .hero-stats { display: flex; gap: 28px; margin-top: 22px; flex-wrap: wrap; }
 .hero-stats b { display: block; font-size: 28px; } .hero-stats span { font-size: 12.5px; opacity: .85; }
 .rgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; margin-top: 14px; }
@@ -319,6 +322,7 @@ button.bcard.acc { width: 100%; text-align: left; cursor: pointer; font: inherit
 .app-hero { background: linear-gradient(160deg, #0E5E6F, #0B4D5B); color: #fff; padding: 48px 24px 32px; text-align: center; }
 .app-hero.rider { background: linear-gradient(160deg, #15936B, #0F6B4F); }
 .app-hero svg { width: 72px; height: 72px; background: #fff; border-radius: 18px; padding: 4px; }
+.app-hero .logo-f { width: 170px; height: auto; background: #fff; border-radius: 18px; padding: 12px 16px; display: block; margin: 0 auto 10px; box-sizing: content-box; }
 .app-hero h1 { font-size: 26px; margin: 14px 0 6px; } .app-hero p { margin: 0; opacity: .9; font-size: 14px; }
 
 /* v3: help desk, medicine orders, email log */
@@ -388,3 +392,4 @@ details summary { cursor: pointer; color: var(--teal); padding: 6px 0; }
 .red-t { color: #B42318; }
 .ok { color: #15936B; }
 details summary { cursor: pointer; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
