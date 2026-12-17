@@ -140,12 +140,14 @@ def hex_map(highlight=None, labs=True, small=False):
 
 
 # ------------------------------------------------------------------ layout
+LEAFLET_CSS = '<link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">'
+LEAFLET_JS = '<script src="/static/vendor/leaflet/leaflet.js" defer></script>'
 LOGO = ('<img class="logo-full" src="/static/brand/logo-full.svg?v=1" width="92" height="54" alt="Swan Setu logo">')
 NAV = [("/tests", "Tests & packages"), ("/medicines", "Medicines"), ("/areas", "Areas"), ("/partners", "Partners"),
        ("/contact", "Contact")]
 
 
-def page(req, title, desc, body, path="/", jsonld=None, active="", noindex=False):
+def page(req, title, desc, body, path="/", jsonld=None, active="", noindex=False, leaflet=False):
     B = C.BRAND
     url = base_url(req) + path
     lds = "".join(f'<script type="application/ld+json">{json.dumps(j, ensure_ascii=False)}</script>'
@@ -165,13 +167,13 @@ def page(req, title, desc, body, path="/", jsonld=None, active="", noindex=False
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/site.css?v=3">{lds}
+<link rel="stylesheet" href="/static/site.css?v=5">{lds}{LEAFLET_CSS if leaflet else ''}
 <script>if(location.hash.indexOf('#/')===0)location.replace('/app'+location.search+location.hash);</script>
 </head><body>{demo}
 <header class="top"><div class="wrap row">
 <a class="brand" href="/" aria-label="{E(B['name'])} home">{LOGO}<span class="vh">{E(B['name'])}</span></a>
-<nav class="nav" id="nav">{nav}</nav>
-<div class="top-cta"><a class="login" href="/app">Log in</a><a class="btn" href="/app#/p/book">Book a test</a>
+<nav class="nav" id="nav">{nav}<a class="nav-login" href="/app#/login">Log in</a></nav>
+<div class="top-cta"><a class="login" href="/app#/login">Log in</a><a class="btn ghost su-btn" href="/signup">Sign up</a><a class="btn book-btn" href="/app#/p/book">Book a test</a>
 <button class="menu" aria-label="Menu" aria-expanded="false" onclick="toggleNav(this)">Menu</button></div>
 </div></header>
 <main id="main">{body}</main>
@@ -182,13 +184,13 @@ def page(req, title, desc, body, path="/", jsonld=None, active="", noindex=False
 <a href="mailto:{E(B['support_email'])}">{E(B['support_email'])}</a><br>7 am to 9 pm, every day</p></div>
 <div><h4>Book</h4><a href="/tests">Rate list</a><a href="/tests#packages">Health packages</a><a href="/medicines">Order medicines</a>
 <a href="/areas">Areas we cover</a><a href="/app">Track a booking</a></div>
-<div><h4>Company</h4><a href="/about">About us</a><a href="/partners">Partner with us</a><a href="/partners#rider">Become a rider</a>
+<div><h4>Company</h4><a href="/about">About us</a><a href="/signup">Sign up</a><a href="/partners">Partner with us</a><a href="/partners#rider">Become a rider</a>
 <a href="/contact">Contact</a></div>
 <div><h4>Policies</h4><a href="/privacy">Privacy policy</a><a href="/terms">Terms of use</a><a href="/refund-policy">Cancellation and refunds</a>
 <a href="/delete-account">Delete your account</a></div>
 </div><div class="wrap fine">© {year} {E(B['company'])}. Tests are done by independent partner laboratories; reports are
 issued by the lab. {E(B['name'])} does not give medical advice.</div></footer>
-<script src="/static/site.js?v=3" defer></script></body></html>""")
+{LEAFLET_JS if leaflet else ''}<script src="/static/site.js?v=5" defer></script></body></html>""")
 
 
 def tube_chips(keys):
@@ -221,46 +223,214 @@ def not_found(req):
 def home(req: Request):
     if req.query_params.get("app"):              # older app builds open "/?app=patient"
         return RedirectResponse("/app?" + str(req.query_params), 302)
+    from .v6 import REVIEW_KINDS, public_cities, public_reviews, video_embed
     B = C.BRAND
     fee, free = fees()
     cat = catalog()
     pk = [c for c in cat if c["is_package"]][:4]
-    tests = [c for c in cat if not c["is_package"]]
     ar = areas()
     covered = [a for a in ar if a["covered"]]
     nz = q("SELECT COUNT(*) AS n FROM zones WHERE active=1", one=True)["n"]
-    labs = q("SELECT name, sector, accreditation FROM labs WHERE active=1")
+    labs = q("SELECT name, sector, lat, lng, accreditation FROM labs WHERE active=1")
+    shops = q("SELECT COUNT(*) AS n FROM distributors WHERE active=1 AND retail=1", one=True)["n"]
     first_slot = hhmm(SLOTS[0])
+    reply = int(setting("med_reply_min") or 20)
+    city = E(B["city"])
     opts = "".join(f'<option value="{a["lat"]},{a["lng"]}">{E(a["name"])}</option>' for a in ar)
+
+    # ---- slider: what the company does, in four slides
+    def slide(i, cls, head, text, ctas, visual, label):
+        tag = "h1" if i == 0 else "h2"
+        btns = "".join(f'<a class="btn{" " + k if k else ""}" href="{h}">{E(t)}</a>' for t, h, k in ctas)
+        return (f'<article class="slide {cls}" role="group" aria-roledescription="slide" aria-label="{i + 1} of 4: '
+                f'{E(label)}"{"" if i == 0 else " hidden"}><div class="wrap slide-grid"><div class="slide-copy">'
+                f'<{tag}>{head}</{tag}><p>{text}</p><div class="row gap">{btns}</div></div>{visual}</div></article>')
+
+    def phone(src, alt):
+        return (f'<figure class="phone" aria-hidden="false"><img src="/static/site/{src}?v=1" alt="{E(alt)}" '
+                f'width="390" height="844" loading="{"eager" if src.startswith("slide-1") else "lazy"}"></figure>')
+
+    cities = public_cities()
+    route = "".join(f'<li class="{"live" if c["status"] == "live" else ""}"><b>{E(c["name"])}</b>'
+                    f'<span>{"Now live" if c["status"] == "live" else ("Since " + E(c["since"]) if c["since"] else "Served")}'
+                    f'</span></li>' for c in cities)
+    slides = "".join([
+        slide(0, "s-navy", f"Lab tests at home, now in {city}",
+              f"A trained collector comes to your door from {first_slot}. Your sample travels sealed and tracked to a "
+              f"partner lab, and the report reaches your phone.",
+              [("Book a test", "/app#/p/book", "light"), ("Sign up free", "/signup", "outline")],
+              phone("slide-1.jpg", "The Swan Setu patient app home screen with Tests and Medicines"), "Lab tests at home"),
+        slide(1, "s-teal", "Medicines from a shop near you",
+              f"Upload the prescription and pick an open shop nearby. The shop sends its price within {reply} minutes; "
+              f"approve it and a rider brings the medicines, with a one-time code at your door.",
+              [("Order medicines", "/app#/p/meds", "light"), ("How it works", "/medicines", "outline")],
+              phone("slide-2.jpg", "Choosing a nearby medical shop in the app"), "Medicines"),
+        slide(2, "s-green", "One network for labs, clinics, shops and distributors",
+              "Clinic samples reach the lab on fixed two-hour rounds, medical shops buy in bulk from distributors, and "
+              "the same riders deliver for all of them.",
+              [("Sign up your business", "/signup", "light"), ("Partner with us", "/partners", "outline")],
+              phone("slide-3.jpg", "A clinic sending samples to a lab in the app"), "Partners"),
+        slide(3, "s-paper", f"Trusted in South India. Now in {city}.",
+              "We have run home collection and medicine delivery in Chennai, Bengaluru and Kochi. "
+              f"{city} is our newest city.",
+              [("See our cities", "#cities", ""), ("Check your area", "#gurugram", "ghost")],
+              f'<ol class="city-route" aria-label="Our cities">{route}</ol>', "Our cities"),
+    ])
+    dots = "".join(f'<button type="button" class="dot" aria-label="Show slide {i + 1}"'
+                   f'{" aria-current=true" if i == 0 else ""} data-go="{i}"></button>' for i in range(4))
+    slider = f"""<section class="slider" aria-roledescription="carousel" aria-label="What {E(B['name'])} does">
+<div class="slides">{slides}</div>
+<div class="slider-ctl"><div class="wrap row gap"><button type="button" class="sbtn" data-step="-1" aria-label="Previous slide">‹</button>
+<div class="dots">{dots}</div><button type="button" class="sbtn" data-step="1" aria-label="Next slide">›</button>
+<button type="button" class="sbtn pause" aria-label="Pause the slides" aria-pressed="false">Pause</button></div></div></section>"""
+
+    # ---- about and services
+    svc = [
+        ("Home sample collection", f"Trained collectors from {first_slot}, sealed numbered boxes, live tracking and "
+         "reports explained in plain words.", "/tests"),
+        ("Medicines from nearby shops", f"One shop quotes within {reply} minutes; if it cannot, we send your order to the "
+         "next open shop or you choose another.", "/medicines"),
+        ("Family health in one place", "Reports, trends, home BP and sugar readings, re-test reminders and a free "
+         "doctor call about the report.", "/app#/p/health"),
+        ("Clinic and hospital pickups", "Packed samples go from clinics to the lab on fixed rounds every two hours, "
+         "with a code at each handover.", "/partners"),
+        ("Bulk medicine supply", "Medical shops compare distributors' rates and order in bulk; our riders deliver "
+         "and collect cash.", "/partners"),
+        ("One rider network", "Riders work in their own area for patients, clinics, shops and distributors, and are "
+         "paid every week.", "/partners#rider"),
+    ]
+    svc_html = "".join(f'<a class="svc" href="{h}"><h3>{E(t)}</h3><p>{E(d)}</p></a>' for t, d, h in svc)
+    roles = [
+        ("patient", "Patients", ["Book lab tests at home for the family", "Order medicines from an open shop nearby",
+                                 "Reports, trends and reminders", "₹500 welcome credit in the wallet"]),
+        ("shop", "Medical shops", ["Prescription orders from your own area", "Send a price from the phone, with chat",
+                                   "Riders deliver and collect cash", "Buy stock in bulk from distributors"]),
+        ("diag", "Labs and clinics", ["Home-collection bookings with sealed boxes", "Add your clinics and their pickups",
+                                      "Samples on two-hour drop rounds", "Reports and bills sent to patients"]),
+        ("distributor", "Distributors", ["Orders from clinics, hospitals and shops", "Your rates and stock in one place",
+                                         "Delivery by our riders", "Cash and statements tracked"]),
+        ("rider", "Riders", ["Jobs in your own area", "Next pickup and lab drop time on screen",
+                             "Handover with a code", "Paid every week"]),
+    ]
+    as_ = {"patient": "a patient", "shop": "a medical shop", "diag": "a lab or clinic", "distributor": "a distributor",
+           "rider": "a rider"}
+    roles_html = "".join(f'<div class="role"><h3>{E(t)}</h3><ul>{"".join(f"<li>{E(i)}</li>" for i in items)}</ul>'
+                         f'<a href="/app#/signup/{k}">Sign up as {as_[k]}</a></div>' for k, t, items in roles)
+
+    # ---- cities
+    fmt = lambda n: f"{n:,}" if n < 100000 else f"{n / 100000:.1f} lakh"
+    any_sample = any(c["tag_sample"] for c in cities)
+    served = [c for c in cities if c["figures"]]
+    tot = {k: sum(c[k] for c in served) for k in ("customers", "samples", "deliveries", "partners")}
+
+    def city_card(c):
+        live = c["status"] == "live"
+        figs = ""
+        if c["figures"]:
+            figs = "<dl>" + "".join(f"<div><dt>{lbl}</dt><dd>{fmt(c[k])}</dd></div>" for k, lbl in (
+                ("customers", "Customers"), ("samples", "Samples collected"), ("deliveries", "Medicine deliveries"),
+                ("partners", "Partner labs and shops")) if c[k]) + "</dl>"
+        elif live:
+            figs = (f'<p class="live-line">Now live: {len(covered)} localities, {len(labs)} partner labs and {shops} '
+                    f'medical shops. <a href="#gurugram">Check your area</a></p>')
+        sub = E(c["state"]) + (f" · since {E(c['since'])}" if c["since"] and not live else "")
+        note = f'<p class="city-note">{E(c["note"])}</p>' if c["note"] else ""
+        pill = '<span class="pill-live">Now live</span>' if live else ""
+        tag = '<span class="sample-tag">Sample</span>' if c["tag_sample"] else ""
+        return (f'<article class="city{" live" if live else ""}"><h3>{E(c["name"])}{pill}{tag}</h3>'
+                f'<p class="city-sub">{sub}</p>{figs}{note}</article>')
+
+    city_pts = json.dumps([{"name": c["name"], "lat": c["lat"], "lng": c["lng"], "live": c["status"] == "live"}
+                           for c in cities])
+    totals = ""
+    if served:
+        totals = '<ul class="totals">' + "".join(f"<li><b>{fmt(tot[k])}</b><span>{lbl}</span></li>" for k, lbl in (
+            ("customers", "customers served"), ("samples", "samples collected"), ("deliveries", "medicine deliveries"),
+            ("partners", "partner labs and shops")) if tot[k]) + "</ul>"
+    cities_html = "".join(city_card(c) for c in cities)
+
+    # ---- Gurugram map: zones over the real map
+    zones = q("SELECT z.*, t.color FROM zones z LEFT JOIN territories t ON t.id=z.territory_id WHERE z.active=1")
+    zone_js = json.dumps([{"id": z["id"], "c": geo.hex_corners(z["q"], z["r"]), "color": z["color"] or "#0E5E6F",
+                           "name": z["name"]} for z in zones])
+    lab_js = json.dumps([{"name": l["name"], "lat": l["lat"], "lng": l["lng"]} for l in labs])
+
+    # ---- reviews and videos
+    reviews = public_reviews()
+    kinds_present = [k for k in REVIEW_KINDS if any(r["kind"] == k for r in reviews)]
+    stars = lambda n: f'<span class="stars" aria-label="{n} out of 5">{"★" * n}{"☆" * (5 - n)}</span>'
+    rev_html = "".join(
+        f'<figure class="rev" data-kind="{E(r["kind"])}">{stars(r["stars"])}<blockquote>{E(r["quote"])}</blockquote>'
+        f'<figcaption><b>{E(r["name"])}</b><span>{E(REVIEW_KINDS.get(r["kind"], ""))}{" · " + E(r["place"]) if r["place"] else ""}'
+        f'</span>{"<span class=sample-tag>Sample</span>" if r["tag_sample"] else ""}</figcaption></figure>'
+        for r in reviews if r["quote"])
+    plural = {"patient": "Patients", "shop": "Medical shops", "lab": "Labs and clinics", "rider": "Riders"}
+    rev_tabs = ('<div class="chips rev-tabs" role="group" aria-label="Show reviews from">'
+                '<button type="button" class="chip on" data-kind="">Everyone</button>'
+                + "".join(f'<button type="button" class="chip" data-kind="{k}">{plural[k]}</button>' for k in kinds_present)
+                + "</div>") if len(kinds_present) > 1 else ""
+    vids = []
+    for r in reviews:
+        v = video_embed(r["video_url"])
+        if not v:
+            continue
+        media = (f'<iframe src="{E(v[1])}" title="{E(r["name"])}" loading="lazy" allow="encrypted-media; '
+                 f'picture-in-picture" allowfullscreen></iframe>' if v[0] == "youtube"
+                 else f'<video src="{E(v[1])}" controls preload="metadata"></video>')
+        vids.append(f'<figure class="vid"><div class="vid-frame">{media}</div><figcaption><b>{E(r["name"])}</b> · '
+                    f'{E(REVIEW_KINDS.get(r["kind"], ""))}{" · " + E(r["place"]) if r["place"] else ""}</figcaption></figure>')
+    vid_html = (f'<h3 class="mt">Videos</h3><div class="vids">{"".join(vids)}</div>') if vids else ""
+    any_rev_sample = any(r["tag_sample"] for r in reviews)
+
     pk_html = "".join(f"""<a class="pk" href="/tests/{p['slug']}"><h3>{E(p['name'])}</h3>
 <p class="inc">{E(p['includes'])}</p><div class="pk-foot"><span class="price">{rupee(p['price'])}</span>
 {f"<s>{rupee(p['mrp'])}</s>" if p['mrp'] > p['price'] else ''}<span class="meta">{len(p['includes'].split(','))} tests
 {' · fasting' if p['fasting'] else ''}</span></div></a>""" for p in pk)
-    popular = "".join(f'<li><a href="/tests/{t["slug"]}">{E(t["name"])}</a><span>{rupee(t["price"])}</span></li>'
-                      for t in tests[:8])
     faq = [
         ("How early can the collector come?", f"Visits start at {first_slot} every day. Tests that need fasting are "
          f"best booked in the first morning slots."),
         ("What does home collection cost?", f"A collection fee of {rupee(fee)} is added to the test price. It is free "
-         f"when your tests add up to {rupee(free)} or more."),
+         f"when your tests add up to {rupee(free)} or more. Pay online and get {rupee(int(setting('pay_now_off')))} off."),
+        ("How do medicine orders work?", f"Upload the prescription and choose one open shop near you. It replies with a "
+         f"price within {reply} minutes. If it cannot supply, choose Auto and we send it to the next nearest open shop, "
+         f"or pick another shop yourself."),
         ("Who collects the sample?", "A trained phlebotomist from our own team, with a sealed single-use kit. The "
          "sample goes into a numbered, sealed box that is scanned again at the lab."),
-        ("When will I get the report?", "Most routine tests are reported the same day; special tests take 24 to 48 "
-         "hours. You get the report link by email and in the app."),
-        ("Can I book for my parents?", "Yes. Add family members once and choose who the visit is for. You can pay "
-         "online, by UPI or in cash to the collector."),
+        ("I run a lab, clinic or medical shop. How do I join?", "Tap Sign up and choose your business. Our team checks "
+         "the details, makes your login ID and password and starts a free trial."),
         ("Which areas do you cover?", f"{len(covered)} localities across {nz} zones of {B['city']}. Check your "
-         f"sector at the top of this page."),
+         f"sector in the map section of this page."),
     ]
     faq_html = "".join(f"<details><summary>{E(qn)}</summary><p>{E(a)}</p></details>" for qn, a in faq)
     ld = [org_ld(req), {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [
         {"@type": "Question", "name": qn, "acceptedAnswer": {"@type": "Answer", "text": a}} for qn, a in faq]}]
-    body = f"""
-<section class="hero"><div class="wrap hero-grid">
-<div class="hero-copy">
-<h1>Blood tests at home, anywhere in {E(B['city'])}</h1>
-<p class="lead">A trained collector comes to your door from {first_slot}. Your sample travels in a sealed, tracked box to a
-partner lab, and the report reaches your phone.</p>
+    phone_link = E(re.sub(r'[^0-9+]', '', B['support_phone']))
+    body = f"""{slider}
+
+<section class="wrap pad about" id="about"><div class="about-grid">
+<div><h2>About {E(B['name'])}</h2>
+<p class="lead">Setu means bridge. We connect homes with labs and medical shops, and labs, clinics, shops and distributors
+with each other, through one team of trained riders and one app.</p></div>
+<div><p>We began with home sample collection and medicine delivery in Chennai, Bengaluru and Kochi. The same system now runs
+in {city}: collectors assigned by area, samples in sealed boxes with a code at every handover, and medicines from shops near
+you with a one-time code at the door.</p><p><a href="/about">More about us</a></p></div></div>
+<div class="svc-grid">{svc_html}</div></section>
+
+<section class="band"><div class="wrap pad"><div class="sec-head"><h2>One app for everyone</h2><a href="/signup">Sign up</a></div>
+<p class="lead">Patients, medical shops, labs, clinics, distributors and riders each get their own screens after logging in.</p>
+<div class="roles">{roles_html}</div></div></section>
+
+<section class="wrap pad" id="cities"><div class="sec-head"><h2>Already serving South India</h2>
+{'<span class="sample-note">Figures marked Sample are placeholders until we publish our own numbers.</span>' if any_sample else ''}</div>
+{totals}
+<div class="cities-grid"><div class="map-box"><div id="india-map" class="lmap" data-cities='{E(city_pts)}' role="img"
+aria-label="Map of India with the cities we serve"></div></div>
+<div class="city-list">{cities_html}</div></div></section>
+
+<section class="band" id="gurugram"><div class="wrap pad"><div class="gg-grid">
+<div><h2>Now in {city}</h2>
+<p class="lead">{len(covered)} localities across {nz} zones, {len(labs)} partner labs and {shops} medical shops. Collectors
+start at {first_slot}.</p>
 <form class="check" id="check" onsubmit="return checkArea(event)">
 <label for="area">Check your area</label>
 <div class="check-row"><select id="area" required><option value="">Choose your sector or locality</option>{opts}</select>
@@ -268,51 +438,60 @@ partner lab, and the report reaches your phone.</p>
 <button class="linkish" type="button" onclick="useLocation()">Use my current location</button>
 <div id="check-out" class="check-out" aria-live="polite"></div>
 </form>
-<ul class="facts"><li><b>{rupee(fee)}</b> collection fee, free above {rupee(free)}</li>
-<li><b>{len(labs)}</b> partner labs{', ' + E(', '.join(sorted({l['accreditation'] for l in labs if l['accreditation']}))) + ' accredited' if labs else ''}</li>
-<li><b>{len(covered)}</b> localities covered</li></ul>
+<ul class="facts"><li><b>{rupee(fee)}</b> collection fee, free above {rupee(free)}</li><li><b>{reply} min</b> for a shop's price</li></ul>
 </div>
-<figure class="hero-map">{hex_map()}<figcaption>Each hexagon is a 2.8 km zone. Colours show which collector's
-territory it belongs to; white dots are partner labs.</figcaption></figure>
-</div></section>
+<figure class="gg-map"><div id="gg-map" class="lmap tall" data-zones='{E(zone_js)}' data-labs='{E(lab_js)}' role="img"
+aria-label="Map of {city} with the zones we cover"></div><figcaption>Each hexagon is a 2.8 km zone with its own collector;
+white dots are partner labs.</figcaption></figure></div></div></section>
 
 <section class="wrap pad steps-sec"><h2>How a home visit works</h2>
 <ol class="steps">
-<li><h3>Book in a minute</h3><p>Pick tests or a package, the person, your address on the map and a time slot.</p></li>
+<li><h3>Book in a minute</h3><p>Pick tests, then a lab by distance, rating and price, the person, your address and a time.</p></li>
 <li><h3>Collector arrives</h3><p>You get their name before the visit and can follow them live. Share your 4-digit code at the door.</p></li>
 <li><h3>Sealed and scanned</h3><p>Tubes go into a numbered box. The lab scans it and confirms the tube count with a one-time code.</p></li>
-<li><h3>Report on your phone</h3><p>Usually the same day, with every value explained against the lab’s range and compared with last time.</p></li>
+<li><h3>Report on your phone</h3><p>Usually the same day, by app, email and WhatsApp, with every value explained against the lab’s range.</p></li>
 </ol></section>
 
 <section class="band"><div class="wrap pad"><div class="sec-head"><h2>Health packages</h2><a href="/tests#packages">All packages and tests</a></div>
 <div class="pk-grid">{pk_html}</div></div></section>
 
-<section class="wrap pad two">
-<div><h2>Popular tests</h2><ul class="rate">{popular}</ul><p><a href="/tests">Full rate list</a></p></div>
-<div><h2>Medicines, delivered</h2><p>Upload a prescription and a partner pharmacy sends you a priced quote. Approve it and
-a rider brings the medicines, usually within two hours. You pay online or in cash at the door, and hand over a one-time
-code so the parcel reaches only you.</p><p><a class="btn ghost" href="/medicines">How medicine orders work</a></p></div>
-</section>
+<section class="wrap pad" id="reviews"><div class="sec-head"><h2>What people say</h2>
+{'<span class="sample-note">Reviews marked Sample show the layout until real reviews are added.</span>' if any_rev_sample else ''}</div>
+{rev_tabs}<div class="revs">{rev_html}</div>{vid_html}</section>
 
-<section class="band"><div class="wrap pad two">
-<div><h2>Every result, explained</h2><p>The app shows each value next to the lab’s reference range, marks what is borderline
-or outside it in plain words, and compares it with your earlier tests on a simple chart. Keep your home BP, sugar and
-weight readings in the same place, for every family member.</p></div>
-<div><h2>What happens after the report</h2><p>Ask for a free call with a doctor about the report, or share it with your
-own doctor through a private link that expires. We remind you when a re-test is due and when medicines are about to run
-out, and the pharmacy can offer same-salt generics that cost less.</p></div>
-</div></section>
+<section class="band"><div class="wrap pad faq"><h2>Questions people ask</h2>{faq_html}</div></section>
 
-<section class="wrap pad faq"><h2>Questions people ask</h2>{faq_html}</section>
+<section class="cta-band"><div class="wrap row-split"><div><h2>Join {E(B['name'])}</h2>
+<p>Patients sign up with a mobile number. Labs, clinics, shops, distributors and riders sign up and we call you back.</p></div>
+<div class="row gap"><a class="btn light" href="/signup">Sign up</a><a class="btn outline" href="tel:{phone_link}">Call {E(B['support_phone'])}</a></div></div></section>"""
+    return page(req, f"Lab tests at home and medicines in {B['city']} · {B['name']}",
+                f"{B['name']}: blood tests at home and medicines from nearby shops in {B['city']}, after Chennai, "
+                f"Bengaluru and Kochi. Collectors from {first_slot}, sealed sample boxes, reports on your phone.",
+                body, "/", ld, leaflet=True)
 
-<section class="cta-band"><div class="wrap row-split"><div><h2>Book a home visit</h2>
-<p>Morning slots fill first. Book tonight for tomorrow.</p></div>
-<div class="row gap"><a class="btn light" href="/app#/p/book">Book a test</a>
-<a class="btn outline" href="tel:{E(re.sub(r'[^0-9+]', '', B['support_phone']))}">Call {E(B['support_phone'])}</a></div></div></section>"""
-    return page(req, f"Home blood test collection in {B['city']} · {B['name']}",
-                f"Book a blood test at home in {B['city']}. Trained collectors from {first_slot}, sealed sample boxes, "
-                f"partner labs and reports on your phone. Collection {rupee(fee)}, free above {rupee(free)}.",
-                body, "/", ld)
+
+@router.get("/signup", response_class=HTMLResponse)
+def signup(req: Request):
+    B = C.BRAND
+    opts = [
+        ("patient", "Patient", "Book lab tests at home and order medicines for you and your family. Takes a minute with "
+         "your mobile number."),
+        ("diag", "Diagnostic lab or clinic", "Get home-collection bookings, add your clinics and send samples to the lab "
+         "on fixed rounds."),
+        ("shop", "Medical shop", "Receive prescription orders from your area, send prices from the phone and buy stock "
+         "in bulk."),
+        ("distributor", "Distributor", "Supply clinics, hospitals and medical shops, with delivery by our riders."),
+        ("rider", "Rider or sample collector", "Work in your own area for patients, clinics and shops. Paid every week."),
+    ]
+    cards = "".join(f'<a class="su" href="/app#/signup/{k}"><h2>{E(t)}</h2><p>{E(d)}</p><span class="su-go">Sign up as '
+                    f'{E(t.split(" or ")[0].lower())}</span></a>' for k, t, d in opts)
+    body = f"""<section class="wrap pad narrow-wide"><h1>Sign up</h1>
+<p class="lead">Choose who you are signing up as. Patients start straight away; for businesses and riders our team checks
+the details and sends the login ID and password.</p>
+<div class="su-grid">{cards}</div>
+<p class="mt">Already have an account? <a href="/app#/login">Log in</a></p></section>"""
+    return page(req, f"Sign up · {B['name']}", f"Sign up to {B['name']} as a patient, lab, clinic, medical shop, "
+                f"distributor or rider in {B['city']}.", body, "/signup", [org_ld(req)])
 
 
 @router.get("/tests", response_class=HTMLResponse)
@@ -554,8 +733,11 @@ def about(req: Request):
 hot bag, a box nobody can trace. We built the service around that journey. Every visit is assigned to the collector who
 owns that part of the city, every box is sealed and numbered, and the lab confirms what it received before the
 collector leaves.</p>
-<p>Today we cover {nz} zones grouped into {nt} territories, each with its own collector. As bookings grow we split
-territories and add riders, so travel times stay short.</p>
+<p>We started with home sample collection and medicine delivery in Chennai, Bengaluru and Kochi. {E(B['city'])} is our
+newest city: today we cover {nz} zones here, grouped into {nt} territories, each with its own collector. As bookings grow
+we split territories and add riders, so travel times stay short.</p>
+<p>The same riders also carry packed samples from clinics to labs on fixed rounds, and medicines from shops to patients
+and from distributors to shops, so labs, clinics, medical shops and distributors work on one network.</p>
 <h2>What we promise</h2><ul class="plain">
 <li>A trained collector with a single-use kit at every visit.</li>
 <li>Your sample at the lab within the time the test needs.</li>
@@ -688,7 +870,7 @@ def robots(req: Request):
 @router.get("/sitemap.xml")
 def sitemap(req: Request):
     b = base_url(req)
-    paths = ["/", "/tests", "/areas", "/medicines", "/partners", "/about", "/contact", "/privacy", "/terms",
+    paths = ["/", "/tests", "/areas", "/medicines", "/partners", "/signup", "/about", "/contact", "/privacy", "/terms",
              "/refund-policy", "/delete-account"]
     paths += ["/tests/" + c["slug"] for c in catalog()]
     paths += ["/areas/" + a["slug"] for a in areas() if a["covered"]]

@@ -393,3 +393,12 @@ details summary { cursor: pointer; color: var(--teal); padding: 6px 0; }
 .ok { color: #15936B; }
 details summary { cursor: pointer; }
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* v6: sign up and log in */
+a.bcard { text-decoration: none; color: inherit; display: flex; }
+.big-btn { min-height: 52px; font-size: 16px; }
+.block-tabs { display: flex; width: 100%; }
+.block-tabs button { flex: 1; padding: 10px 8px; font-size: 13.5px; }
+.app-hero.small { padding: 32px 24px 22px; }
+.app-hero.small .logo-f { width: 130px; padding: 10px 12px; }
+.mb0 { margin-bottom: 0; }
+.m-body .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }

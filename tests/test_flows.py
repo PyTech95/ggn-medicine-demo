@@ -585,3 +585,70 @@ def test_v5_shops_quotes_clinics_plans_hr():
     assert call("GET", "/api/partner/subscription", PHARMACY)["plans"][0]["months"] == 1 and not \
         call("GET", "/api/partner/subscription", PHARMACY)["expired"]
     assert call("POST", "/api/admin/hr/payroll", ADMIN, json={"month": "2026-11"})["slips"] >= 1
+
+
+def test_v6_signup_login_website():
+    """v6: a medical shop and a lab sign up from the app, Admin approves them with a mobile login and an email login,
+    both log in with ID and password (the mobile one also with an OTP); Admin edits the website's cities and reviews,
+    and sample content carries a Sample tag on the home page."""
+    # the public sign-up needs a location and a valid mobile
+    bad = call("POST", "/api/partner/apply", ok=False, json={"kind": "shop", "org": "X", "contact": "Y", "phone": "12345"})
+    assert "mobile" in bad["error"]
+    bad = call("POST", "/api/partner/apply", ok=False, json={"kind": "shop", "org": "X", "contact": "Y",
+                                                             "phone": "9744440001"})
+    assert "location" in bad["error"]
+    s1 = call("POST", "/api/partner/apply", json={"kind": "shop", "org": "Test Health Medicos", "contact": "Raman",
+                                                  "phone": "9744440001", "email": "testmedicos@example.com",
+                                                  "lat": 28.45, "lng": 77.06, "licence": "DL-123"})
+    s2 = call("POST", "/api/partner/apply", json={"kind": "lab", "org": "Test Diagnostics", "contact": "Asha",
+                                                  "phone": "9744440002", "email": "testdiag@example.com",
+                                                  "maps_link": "https://www.google.com/maps/@28.4601,77.0512,15z"})
+    d = call("GET", "/api/admin/signups", ADMIN)
+    assert {s1["id"], s2["id"]} <= {a["id"] for a in d["pending"]}
+    # approve the shop with a mobile login: it logs in with the password and with an OTP
+    r = call("POST", f"/api/admin/signups/{s1['id']}/approve", ADMIN, json={"login_by": "phone"})
+    assert r["password"] and r["ident"] == "9744440001"
+    t = call("POST", "/api/auth/password-login", json={"ident": "9744440001", "password": r["password"]})
+    assert t["user"]["role"] == "distributor"
+    shop = call("GET", "/api/admin/v5/partners", ADMIN)
+    assert any(x["name"] == "Test Health Medicos" and x["retail"] for x in shop["dists"])
+    otp = call("POST", "/api/auth/request-otp", json={"ident": "9744440001"})
+    v = call("POST", "/api/auth/verify-otp", json={"ident": "9744440001", "otp": otp["demo_otp"]})
+    assert v["user"]["role"] == "distributor"
+    # approve the lab with an email login (no mobile on the login)
+    r2 = call("POST", f"/api/admin/signups/{s2['id']}/approve", ADMIN, json={"login_by": "email"})
+    t2 = call("POST", "/api/auth/password-login", json={"ident": "testdiag@example.com", "password": r2["password"]})
+    assert t2["user"]["role"] == "lab" and not t2["user"]["phone"]
+    again = call("POST", f"/api/admin/signups/{s2['id']}/approve", ADMIN, ok=False, json={"login_by": "phone"})
+    assert "already" in again["error"]
+    # Admin makes another login for an existing business, by email; a taken mobile is refused
+    labs = call("GET", "/api/admin/signups", ADMIN)["partners"]["lab"]
+    lab_a = next(l for l in labs if l["name"] == "Partner Lab A")
+    taken = call("POST", "/api/admin/logins", ADMIN, ok=False, json={"kind": "lab", "partner_id": lab_a["id"],
+                                                                     "login_by": "phone", "phone": PATIENT})
+    assert "already has" in taken["error"]
+    r3 = call("POST", "/api/admin/logins", ADMIN, json={"kind": "lab", "partner_id": lab_a["id"], "name": "Reports desk",
+                                                        "login_by": "email", "email": "reports@lab-a.example.com"})
+    assert call("POST", "/api/auth/password-login", json={"ident": "reports@lab-a.example.com",
+                                                          "password": r3["password"]})["user"]["lab_id"] == lab_a["id"]
+    # reject a third sign-up
+    s3 = call("POST", "/api/partner/apply", json={"kind": "distributor", "org": "Far Away Pharma", "contact": "Z",
+                                                  "phone": "9744440003", "lat": 13.08, "lng": 80.27})
+    call("POST", f"/api/admin/signups/{s3['id']}/reject", ADMIN, json={"reason": "Outside our service area"})
+    assert any(a["id"] == s3["id"] and a["status"] == "rejected" and a["sector"].startswith("Outside")
+               for a in call("GET", "/api/admin/signups", ADMIN)["done"])
+    # website: samples are tagged; Admin's real figures and reviews replace them
+    home = requests.get(B + "/").text
+    assert "Already serving South India" in home and "Sample" in home and "Now in Gurugram" in home
+    site = call("GET", "/api/admin/site", ADMIN)
+    chennai = next(c for c in site["cities"] if c["name"] == "Chennai")
+    call("POST", "/api/admin/site/city", ADMIN, json=chennai | {"customers": 12345, "sample": False})
+    bad = call("POST", "/api/admin/site/review", ADMIN, ok=False, json={"kind": "rider", "name": "R",
+                                                                        "video_url": "https://example.com/x.mov"})
+    assert "YouTube" in bad["error"]
+    call("POST", "/api/admin/site/review", ADMIN, json={"kind": "rider", "name": "Real Rider", "place": "Gurugram",
+                                                        "quote": "Good work.", "stars": 5,
+                                                        "video_url": "https://youtu.be/dQw4w9WgXcQ"})
+    home = requests.get(B + "/").text
+    assert "12,345" in home and "Real Rider" in home and "youtube-nocookie.com/embed/dQw4w9WgXcQ" in home
+    assert requests.get(B + "/signup").status_code == 200

@@ -28,39 +28,14 @@ async function ensureLocation() {
   return false;
 }
 
-/* ------------------------------------------------------------ app entry: three doors, then login */
-const DOORS = { patient: ['Patient', 'Lab tests at home and medicines from a nearby shop', '🧑'],
-  shop: ['Medical shop', 'Patients’ medicine orders, and bulk buying from distributors', '℞'],
-  dist: ['Distributor', 'Supply to clinics, hospitals and medical shops', '📦'],
-  diag: ['Diagnostic (lab / clinic)', 'Samples, clinic pickups, reports and bills', '🧪'] };
+/* ------------------------------------------------------------ app entry: location first, then Sign up or Log in (v6.js) */
 async function appEntry() {
-  if (!await ensureLocation()) return;
   if (S.user && (!APP_ROLE || S.user.role === APP_ROLE)) { location.hash = HOME[S.user.role]; return; }
   if (APP_ROLE) return appLogin();
-  const B = BRAND();
-  const acc = S.cfg && S.cfg.demo ? await api('GET', '/api/demo/accounts').catch(() => []) : [];
-  $('#app').innerHTML = `<div class="m-wrap"><div class="m-shell" style="background:#fff"><div class="app-hero">${LOGO_FULL}<h1 class="vh">${esc(B.name)}</h1><p>Home sample collection and medicines in ${esc(B.city)}.</p></div>
-    <div class="m-body"><div class="small muted">Who are you?</div>
-      <div class="col doors">${Object.entries(DOORS).map(([k, [t, s, i]]) => `<button class="card bcard door" onclick="doorLogin('${k}')"><span class="ic" aria-hidden="true">${i}</span><div class="grow"><b>${esc(t)}</b><div class="small muted">${esc(s)}</div></div><span aria-hidden="true">›</span></button>`).join('')}</div>
-      <button class="btn plain block mt" onclick="doorLogin('rider')">Rider or staff? Log in here</button>
-      ${acc.length ? `<details class="mt"><summary class="small muted">Demo accounts</summary>${acc.filter(a => ['9810000001', '9810000014', '9810000018', '9810000202', '9810000201', '9810000101', '9810000301', '9810000999'].includes(a.phone)).map(u => `<button class="card bcard acc" onclick="demoLogin('${u.phone}')"><div class="row"><div><b>${esc(u.name)}</b><div class="small muted">${esc(u.phone)}</div></div><span class="pill teal">Use</span></div></button>`).join('')}</details>` : ''}
-      <p class="tiny muted center mt"><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/delete-account">Delete account</a></p></div></div></div>`;
+  if (!await locationFirst()) return;
+  return welcomeScreen();
 }
-function doorLogin(kind) {
-  S.door = kind;
-  if (kind === 'patient') return appLogin();
-  const B = BRAND();
-  const title = kind === 'rider' ? 'Rider and staff login' : DOORS[kind] ? DOORS[kind][0] : 'Partner login';
-  $('#app').innerHTML = `<div class="m-wrap"><div class="m-shell" style="background:#fff"><div class="app-hero ${kind === 'rider' ? 'rider' : ''}">${LOGO_FULL}<h1>${esc(title)}</h1>
-    <p>${kind === 'rider' ? 'Use the mobile number registered with us.' : `Log in with the ID and password ${esc(B.name)} gave you. New partners are added by our team after a tie-up.`}</p></div>
-    <div class="m-body"><form id="pwf" onsubmit="event.preventDefault();pwLogin()"><label class="f" for="pid">Mobile number or email (your ID)</label><input class="in" id="pid" autocomplete="username" maxlength="120" required>
-      <label class="f" for="ppw">Password</label><input class="in" id="ppw" type="password" autocomplete="current-password" required>
-      <button class="btn block mt ${kind === 'rider' ? 'green' : ''}">Log in</button></form>
-      <button class="btn plain block" onclick="appLogin()">Log in with a one-time code instead</button>
-      ${kind === 'rider' ? '<a class="btn plain block" href="#/join">Want to work with us as a rider? Apply</a>' : `<p class="tiny muted mt">No ID yet? Call ${esc(B.support_phone || 'our team')} to partner with ${esc(B.name)}.</p>`}
-      <button class="btn plain block" onclick="appEntry()">Back</button></div></div></div>`;
-  $('#pid').focus();
-}
+function doorLogin() { location.hash = '#/login'; }
 async function pwLogin() {
   const r = await act(() => api('POST', '/api/auth/password-login', { ident: $('#pid').value, password: $('#ppw').value }));
   if (!r) return;

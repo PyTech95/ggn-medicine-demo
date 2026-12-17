@@ -210,6 +210,17 @@ CREATE TABLE IF NOT EXISTS salary_slips(id INTEGER PRIMARY KEY, staff_id INTEGER
   paid_days REAL, gross INTEGER, basic INTEGER, pf INTEGER, esi INTEGER, pt INTEGER DEFAULT 0, other INTEGER DEFAULT 0,
   net INTEGER, employer_pf INTEGER DEFAULT 0, employer_esi INTEGER DEFAULT 0, status TEXT DEFAULT 'draft',
   paid_at REAL, created REAL, UNIQUE(staff_id, month));
+CREATE TABLE IF NOT EXISTS partner_apps(id INTEGER PRIMARY KEY, kind TEXT, org TEXT, contact TEXT, phone TEXT,
+  email TEXT DEFAULT '', address TEXT DEFAULT '', lat REAL, lng REAL, sector TEXT DEFAULT '', licence TEXT DEFAULT '',
+  note TEXT DEFAULT '', status TEXT DEFAULT 'pending', created REAL, decided REAL, decided_by INTEGER,
+  partner_id INTEGER, user_id INTEGER, reason TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS site_cities(id INTEGER PRIMARY KEY, name TEXT, state TEXT DEFAULT '', lat REAL, lng REAL,
+  status TEXT DEFAULT 'served', since TEXT DEFAULT '', customers INTEGER DEFAULT 0, samples INTEGER DEFAULT 0,
+  deliveries INTEGER DEFAULT 0, partners INTEGER DEFAULT 0, note TEXT DEFAULT '', sample INTEGER DEFAULT 0,
+  show INTEGER DEFAULT 1, sort INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS site_reviews(id INTEGER PRIMARY KEY, kind TEXT, name TEXT, place TEXT DEFAULT '',
+  quote TEXT DEFAULT '', stars INTEGER DEFAULT 5, video_url TEXT DEFAULT '', sample INTEGER DEFAULT 0,
+  show INTEGER DEFAULT 1, sort INTEGER DEFAULT 0, created REAL);
 """
 
 TABLES = ["settings", "users", "sessions", "otps", "areas", "territories", "zones", "labs", "clinics", "tests",
@@ -217,7 +228,8 @@ TABLES = ["settings", "users", "sessions", "otps", "areas", "territories", "zone
           "events", "messages", "alerts", "notifications", "outbox", "coupons", "payouts", "cash_deposits",
           "settlements", "remittances", "audit", "mail_log", "med_orders", "tickets", "ticket_msgs", "enquiries",
           "results", "vitals", "shares", "consults", "wallet_tx", "reminders_sent", "partner_subs", "b2b_orders",
-          "med_msgs", "staff", "staff_leaves", "salary_slips"]
+          "med_msgs", "staff", "staff_leaves", "salary_slips", "partner_apps"]
+# site_cities and site_reviews are left out on purpose: a demo reset keeps the figures and reviews Admin entered.
 
 # Columns added after the first release. migrate() adds any that an older database is missing.
 MIGRATIONS = [("users", "notify_email", "INTEGER DEFAULT 1"), ("users", "deleted", "INTEGER DEFAULT 0"),

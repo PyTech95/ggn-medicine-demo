@@ -194,7 +194,9 @@ def _catalog(rng):
 
 def seed(force=False):
     from . import config as C
+    from .v6 import seed_site
     create_schema()
+    seed_site()
     if q("SELECT COUNT(*) AS n FROM zones", one=True)["n"] and not force:
         ensure_admin()
         if C.DEMO_MODE:

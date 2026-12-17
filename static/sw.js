@@ -1,9 +1,9 @@
 /* Swansetu web app service worker: the app shell loads fast and opens offline; live data (/api) always comes from
    the network. Scope: /app */
-const CACHE = 'swansetu-app-v27';
-const SHELL = ['/app', '/static/style.css?v=27', '/static/js/core.js?v=27', '/static/js/charts.js?v=27',
-  '/static/js/patient.js?v=27', '/static/js/rider.js?v=27', '/static/js/lab.js?v=27', '/static/js/dist.js?v=27',
-  '/static/js/admin.js?v=27', '/static/js/support.js?v=27', '/static/js/health.js?v=27', '/static/js/v5.js?v=27', '/static/vendor/leaflet/leaflet.js',
+const CACHE = 'swansetu-app-v28';
+const SHELL = ['/app', '/static/style.css?v=28', '/static/js/core.js?v=28', '/static/js/charts.js?v=28',
+  '/static/js/patient.js?v=28', '/static/js/rider.js?v=28', '/static/js/lab.js?v=28', '/static/js/dist.js?v=28',
+  '/static/js/admin.js?v=28', '/static/js/support.js?v=28', '/static/js/health.js?v=28', '/static/js/v5.js?v=28', '/static/js/v6.js?v=28', '/static/vendor/leaflet/leaflet.js',
   '/static/vendor/leaflet/leaflet.css', '/static/icon.svg', '/static/icon-512.png', '/static/brand/mark.svg?v=1',
   '/static/brand/logo-full.svg?v=1'];
 

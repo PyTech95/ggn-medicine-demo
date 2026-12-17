@@ -275,6 +275,7 @@ function refreshBell() {
 /* ------------------------------------------------------------ router */
 const routes = [  // functions are looked up when the route runs, so every module can load first
   [/^#?\/?$/, () => landing()], [/^#\/go\/(\d+)$/, p => goLogin(p)], [/^#\/join$/, () => joinRider()],
+  [/^#\/login$/, () => loginPage()], [/^#\/signup(?:\/(\w+))?$/, r => signupPage(r)],
   [/^#\/p(?:#reports)?$/, () => patientHome(), 'patient'], [/^#\/p\/book(?:\?test=(\d+))?$/, t => bookWizard(t), 'patient'], [/^#\/p\/b\/(\d+)$/, id => patientBooking(id), 'patient'],
   [/^#\/p\/meds$/, () => patientMeds(), 'patient'], [/^#\/p\/help$/, () => patientHelp(), 'patient'], [/^#\/p\/tests$/, () => patientTests(), 'patient'],
   [/^#\/clinic(?:\/(\w+))?$/, t => clinicPage(t), 'clinic'], [/^#\/plan$/, () => planPage()],
@@ -342,22 +343,14 @@ async function landing() {
      <li><b>Lab receipt</b><span>Box QR, rider’s OTP and count match; report uploaded to the patient.</span></li>
      <li><b>Admin in control</b><span>Live alerts, reassignment, payments, payouts and settlements.</span></li>
    </ol>
-   <div class="grid2 mt2"><div class="card"><h3>Log in with mobile or email</h3>
-     <div id="otpbox"><label class="f" for="ph">Mobile number or email</label><input class="in" id="ph" maxlength="120" placeholder="98xxxxxxxx or name@email.com" autocomplete="username" onkeydown="if(event.key==='Enter')reqOtp()">
-     <button class="btn block mt" onclick="reqOtp()">Get OTP</button></div><button class="btn plain block" onclick="doorLogin('shop')">Partner? Log in with ID and password</button>
-     <p class="tiny muted mt">New numbers and emails are registered as patients. SMS is a dummy here: the code is shown on screen and sent by email.</p></div>
+   <div class="grid2 mt2"><div class="card"><h3>Log in or sign up</h3>
+     <p class="small muted">One login for everyone: user ID and password, or mobile and OTP. Sign up as a patient, lab, clinic, medical shop, distributor or rider.</p>
+     <div class="row gap"><a class="btn" href="#/login">Log in</a><a class="btn ghost" href="#/signup">Sign up</a></div>
+     <p class="tiny muted mt">SMS is a dummy here: the code is shown on screen and sent by email.</p></div>
      <div class="card"><h3>Join as a rider</h3><p class="small muted">Trained phlebotomists and bike riders in ${esc(B.city)} can apply with their documents. The operations team verifies and activates the account.</p><a class="btn ghost" href="#/join">Apply now</a></div></div>
    <div class="foot">${esc(B.name)} · built by Pytech Digital Private Limited · demo data only; payments and calls are simulated, SMS is dummy, emails are kept in Admin → Settings → Email. · <a href="/">Public website</a></div></div>`;
 }
-function prodLogin() {
-  const B = BRAND();
-  $('#app').innerHTML = `<div class="m-wrap"><div class="m-shell" style="background:#fff"><div class="app-hero">${LOGO_FULL}<h1 class="vh">${esc(B.name)}</h1><p>${esc(B.tagline)}</p></div>
-    <div class="m-body"><div id="otpbox"><label class="f" for="ph">Mobile number or email</label><input class="in" id="ph" maxlength="120" placeholder="98xxxxxxxx or name@email.com" autocomplete="username" onkeydown="if(event.key==='Enter')reqOtp()">
-    <button class="btn block mt" onclick="reqOtp()">Get OTP</button></div><button class="btn plain block" onclick="doorLogin('shop')">Partner? Log in with ID and password</button>
-    <p class="tiny muted mt">Log in with your registered mobile number or email. We send a one-time code to your email.</p>
-    <p class="tiny muted"><a href="/">${esc(B.name)} website</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></p>
-    <a class="btn plain block mt" href="#/join">Join as a rider</a></div></div></div>`;
-}
+function prodLogin() { return loginPage(); }
 async function appLogin() {
   if (S.user && (!APP_ROLE || S.user.role === APP_ROLE)) { location.hash = HOME[S.user.role]; return; }
   const rider = APP_ROLE === 'rider', all = !APP_ROLE, B = BRAND();
@@ -373,7 +366,7 @@ async function appLogin() {
       <div id="otpbox"><label class="f" for="ph">Mobile number or email</label><input class="in" id="ph" maxlength="120" placeholder="98xxxxxxxx or name@email.com" autocomplete="username" onkeydown="if(event.key==='Enter')reqOtp()">
       <button class="btn block mt ${rider ? 'green' : ''}" onclick="reqOtp()">Get OTP</button></div>
       ${all ? '<p class="tiny muted mt">New here? Your mobile or email creates a patient account. Riders, labs and pharmacies use the number registered with us.</p>' : ''}
-      ${all ? '<button class="btn plain block mt" onclick="doorLogin(S.door && S.door !== \'patient\' ? S.door : \'shop\')">Partner or rider? Log in with ID and password</button><button class="btn plain block" onclick="appEntry()">Back</button>' : ''}
+      ${all ? '<a class="btn plain block mt" href="#/login">Log in with user ID and password</a><a class="btn plain block" href="#/">Back</a>' : ''}
       ${rider ? '<a class="btn plain block mt" href="#/join">Want to work with us as a rider? Apply</a>' : ''}
       ${demos.length && !all ? '<div class="sec">Demo accounts</div>' + demos.map(u => `<button class="card bcard acc" onclick="demoLogin('${u.phone}')"><div class="row"><div><b>${esc(u.name)}</b><div class="small muted">${esc(roleLabel(u))} · ${esc(u.phone)}</div></div><span class="pill teal">Use</span></div></button>`).join('') : ''}
       <p class="tiny muted center mt"><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/delete-account">Delete account</a></p>
@@ -446,7 +439,7 @@ function joinRider() {
       <label class="f" for="jad">Aadhaar</label><input class="in" type="file" id="jad" name="aadhaar" accept="image/*,.pdf">
       <label class="f" for="jc">Training certificate or police verification</label><input class="in" type="file" id="jc" name="cert" accept="image/*,.pdf">
       <button class="btn green block mt" type="submit">Send application</button></form>
-      <a class="btn plain block" href="#/">Back</a></div></div></div>`;
+      <a class="btn plain block" href="#/signup">Back</a></div></div></div>`;
 }
 async function sendApplication() {
   const fd = new FormData($('#jf'));
