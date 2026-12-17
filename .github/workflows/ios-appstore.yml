@@ -61,6 +61,36 @@ jobs:
           echo "KEY_PATH=$RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8" >> "$GITHUB_ENV"
           echo "BUILD_NO=$(( ${{ github.run_number }} + 10 ))" >> "$GITHUB_ENV"
 
+      - name: Check the key with Apple (prints no secret)
+        run: |
+          python3 -m pip install --quiet --break-system-packages pyjwt cryptography 2>/dev/null || python3 -m pip install --quiet pyjwt cryptography
+          python3 - <<'PY'
+          import os, time, json, urllib.request, urllib.error
+          import jwt
+          k, i, path = os.environ["ASC_KEY_ID"].strip(), os.environ["ASC_ISSUER_ID"].strip(), os.environ["KEY_PATH"]
+          p8 = open(path).read().strip()
+          lines = p8.splitlines()
+          print(f"key id: {len(k)} characters, starts {k[:2]}, ends {k[-2:]}")
+          print(f"issuer id: {len(i)} characters, ends {i[-4:]}")
+          print(f"p8 file: {len(lines)} lines, BEGIN line ok: {lines[0] == '-----BEGIN PRIVATE KEY-----'}, "
+                f"END line ok: {lines[-1] == '-----END PRIVATE KEY-----'}")
+          try:
+              tok = jwt.encode({"iss": i, "iat": int(time.time()), "exp": int(time.time()) + 600,
+                                "aud": "appstoreconnect-v1"}, p8, algorithm="ES256", headers={"kid": k})
+          except Exception as e:
+              print("::error::The ASC_KEY_P8 text is not a valid private key:", type(e).__name__); raise SystemExit(1)
+          req = urllib.request.Request("https://api.appstoreconnect.apple.com/v1/apps?filter[bundleId]=com.pytechdigital.swansetu",
+                                       headers={"Authorization": "Bearer " + tok})
+          try:
+              with urllib.request.urlopen(req, timeout=30) as r:
+                  apps = json.load(r)["data"]
+                  print("Apple accepted the key; apps found for the bundle ID:", len(apps))
+          except urllib.error.HTTPError as e:
+              print(f"::error::Apple refused the key (HTTP {e.code}). The key ID, issuer ID and .p8 text must all belong "
+                    f"to the same key: {e.read()[:300]!r}")
+              raise SystemExit(1)
+          PY
+
       - name: Archive, sign and upload
         working-directory: ios
         run: |
