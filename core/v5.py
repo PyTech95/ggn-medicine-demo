@@ -547,38 +547,62 @@ def close_siblings(mo):
                         "#/dist/meds", dist_id=o["dist_id"])
 
 
+def _forward(mo, d, auto):
+    """Send the same prescription to shop `d` as a new try in the same group."""
+    r = q("SELECT MAX(id) AS n FROM med_orders", one=True)
+    code = f"RX-{50001 + (r['n'] or 0)}"
+    oid = x("INSERT INTO med_orders(code,user_id,member_id,patient_name,address_id,addr,sector,lat,lng,zone_id,"
+            "phone,dist_id,rx,request,status,created,updated,group_id,auto_next,expires_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'RX_REVIEW',?,?,?,?,?)",
+            (code, mo["user_id"], mo["member_id"], mo["patient_name"], mo["address_id"], mo["addr"],
+             mo["sector"], mo["lat"], mo["lng"], mo["zone_id"], mo["phone"], d["id"], mo["rx"],
+             mo["request"], now(), now(), mo.get("group_id") or mo["id"], int(bool(auto)),
+             now() + (setting("med_reply_min") or 20) * 60))
+    notify_role("distributor", "New medicine order", f"{code} · {mo['patient_name']} · {mo['sector']}: check "
+                                                     f"the prescription and send a quote", "#/dist/meds",
+                dist_id=d["id"], email=True)
+    return oid, code
+
+
+def _nearest_untried(mo):
+    tried = {o["dist_id"] for o in group_of(mo)}
+    cands = [d for d in open_shops() if d["id"] not in tried]
+    cands.sort(key=lambda d: geo.hav(mo["lat"], mo["lng"], d["lat"], d["lng"]))
+    return cands[0] if cands else None
+
+
 def next_shop(mo, why):
-    """A shop said it does not have the medicines or did not answer in time. With 'send to the next shop' on,
-    the prescription goes to the nearest open shop not asked yet; otherwise the patient is told to choose."""
+    """A shop said it does not have the medicines or did not reply in time. In auto mode the prescription goes to
+    the nearest open shop not asked yet; otherwise the patient chooses: another shop by hand, or auto."""
     grp = group_of(mo)
     if any(o["status"] in ("RX_REVIEW", "QUOTED", "CONFIRMED", "OUT_FOR_DELIVERY", "DELIVERED") for o in grp):
-        notify(mo["user_id"], f"{mo['code']}: {why}", "Other shops are still checking your prescription.", "#/p/meds")
         return None
-    tried = {o["dist_id"] for o in grp}
-    if mo.get("auto_next"):
-        cands = [d for d in open_shops() if d["id"] not in tried]
-        cands.sort(key=lambda d: geo.hav(mo["lat"], mo["lng"], d["lat"], d["lng"]))
-        if cands and len(grp) < 12:
-            d = cands[0]
-            r = q("SELECT MAX(id) AS n FROM med_orders", one=True)
-            code = f"RX-{50001 + (r['n'] or 0)}"
-            oid = x("INSERT INTO med_orders(code,user_id,member_id,patient_name,address_id,addr,sector,lat,lng,zone_id,"
-                    "phone,dist_id,rx,request,status,created,updated,group_id,auto_next,expires_at) "
-                    "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'RX_REVIEW',?,?,?,1,?)",
-                    (code, mo["user_id"], mo["member_id"], mo["patient_name"], mo["address_id"], mo["addr"],
-                     mo["sector"], mo["lat"], mo["lng"], mo["zone_id"], mo["phone"], d["id"], mo["rx"],
-                     mo["request"], now(), now(), mo.get("group_id") or mo["id"],
-                     now() + (setting("med_reply_min") or 30) * 60))
-            notify_role("distributor", "New medicine order", f"{code} · {mo['patient_name']} · {mo['sector']}: check "
-                                                             f"the prescription and send a quote", "#/dist/meds",
-                        dist_id=d["id"], email=True)
-            notify(mo["user_id"], f"Sent to {d['name']}", f"{mo['code']}: {why}. We sent your prescription to "
-                                                          f"{d['name']}, the next nearest open shop ({code}).",
-                   "#/p/meds")
+    if mo.get("auto_next") and len(grp) < 12:
+        d = _nearest_untried(mo)
+        if d:
+            oid, code = _forward(mo, d, True)
+            notify(mo["user_id"], f"Sent to {d['name']}", f"{why}. We sent your prescription to {d['name']}, the "
+                                                          f"next nearest open shop ({code}).", "#/p/meds")
             return oid
-    notify(mo["user_id"], f"{mo['code']}: {why}", "Choose another shop from the list to send your prescription again.",
+    notify(mo["user_id"], f"{mo['code']}: {why}", "Choose another shop, or let us send it to the nearest open shop.",
            "#/p/meds", email=True)
     return None
+
+
+@router.post("/api/patient/meds/{oid}/auto-next")
+def auto_next(oid: int, u=Depends(auth)):
+    """The patient chose 'auto': send to the nearest open shop not asked yet, and keep going if it cannot fill it."""
+    need(u, "patient")
+    mo = q("SELECT * FROM med_orders WHERE id=? AND user_id=?", (oid, u["id"]), one=True)
+    if not mo:
+        raise HTTPException(404, "Order not found")
+    if any(o["status"] in ("RX_REVIEW", "QUOTED", "CONFIRMED") for o in group_of(mo)):
+        raise HTTPException(400, "A shop is already working on this prescription")
+    d = _nearest_untried(mo)
+    if not d:
+        raise HTTPException(400, "No other open shop is near this address right now. Try again later.")
+    oid2, code = _forward(mo, d, True)
+    return {"ok": True, "shop": d["name"], "code": code, "id": oid2}
 
 
 def expire_med_requests():
@@ -588,7 +612,7 @@ def expire_med_requests():
         notify_role("distributor", "Order skipped", f"{mo['code']}: no reply in time, so it went to another shop",
                     "#/dist/meds", dist_id=mo["dist_id"])
         shop = q("SELECT name FROM distributors WHERE id=?", (mo["dist_id"],), one=True)
-        next_shop(mo, f"{shop['name'] if shop else 'The shop'} did not reply")
+        next_shop(mo, f"{shop['name'] if shop else 'The shop'} did not reply in time")
 
 
 @router.post("/api/patient/meds/{oid}/resend")
@@ -599,7 +623,9 @@ async def resend(oid: int, req: Request, u=Depends(auth)):
     if not mo:
         raise HTTPException(404, "Order not found")
     b = await req.json()
-    ids = [int(i) for i in b.get("dist_ids") or []][:int(setting("med_max_shops") or 5)]
+    if any(o["status"] in ("RX_REVIEW", "QUOTED", "CONFIRMED") for o in group_of(mo)):
+        raise HTTPException(400, "A shop is already working on this prescription")
+    ids = [int(i) for i in b.get("dist_ids") or []][:int(setting("med_max_shops") or 1)]
     shops_ = {d["id"]: d for d in open_shops()}
     ids = [i for i in ids if i in shops_]
     if not ids:
@@ -614,7 +640,7 @@ async def resend(oid: int, req: Request, u=Depends(auth)):
                       "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'RX_REVIEW',?,?,?,?,?)",
                       (code, u["id"], mo["member_id"], mo["patient_name"], mo["address_id"], mo["addr"], mo["sector"],
                        mo["lat"], mo["lng"], mo["zone_id"], mo["phone"], did, mo["rx"], mo["request"], now(), now(),
-                       gid, int(bool(b.get("auto_next"))), now() + (setting("med_reply_min") or 30) * 60)))
+                       gid, int(bool(b.get("auto_next"))), now() + (setting("med_reply_min") or 20) * 60)))
         notify_role("distributor", "New medicine order", f"{code} · {mo['patient_name']}: check the prescription and "
                                                          f"send a quote", "#/dist/meds", dist_id=did, email=True)
     return {"ok": True, "orders": made}

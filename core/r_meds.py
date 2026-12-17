@@ -97,7 +97,7 @@ def my_orders(u=Depends(auth)):
     return {"orders": [view(r) for r in rows],
             "pharmacies": q("SELECT id, name, sector FROM distributors WHERE retail=1 AND active=1"),
             "fee": setting("med_fee_min"), "free_above": setting("med_free_above"),
-            "max_shops": int(setting("med_max_shops") or 5), "reply_min": int(setting("med_reply_min") or 30),
+            "max_shops": int(setting("med_max_shops") or 1), "reply_min": int(setting("med_reply_min") or 20),
             "fee_base": setting("med_fee_base"), "fee_per_km": setting("med_fee_per_km")}
 
 
@@ -128,7 +128,7 @@ async def new_order(request: str = Form(""), member_id: int = Form(0), address_i
         raise HTTPException(400, sv["message"])
     from .v5 import open_shops
     wanted = [int(i) for i in (dist_ids or "").split(",") if i.strip().isdigit()] or ([dist_id] if dist_id else [])
-    wanted = list(dict.fromkeys(wanted))[:int(setting("med_max_shops") or 5)]
+    wanted = list(dict.fromkeys(wanted))[:int(setting("med_max_shops") or 1)]
     if wanted:
         openmap = {d["id"]: d for d in open_shops()}
         shops = [openmap[i] for i in wanted if i in openmap]
@@ -151,7 +151,7 @@ async def new_order(request: str = Form(""), member_id: int = Form(0), address_i
         names.append(_save_rx(data, ext))
     addr = ", ".join(p for p in (a["house"], a["floor"], a["landmark"], a["sector"]) if p)
     gid = None
-    expires = now() + (setting("med_reply_min") or 30) * 60
+    expires = now() + (setting("med_reply_min") or 20) * 60
     for shop in shops:
         oid = x("INSERT INTO med_orders(code,user_id,member_id,patient_name,address_id,addr,sector,lat,lng,zone_id,"
                 "phone,dist_id,rx,request,status,created,updated,group_id,auto_next,expires_at) "

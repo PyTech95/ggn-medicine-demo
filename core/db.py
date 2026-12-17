@@ -279,8 +279,8 @@ DEFAULT_SETTINGS = {
     "med_fee_min": "30",         # ... never less than this
     "med_night_extra": "50",     # extra after 22:00 and before 06:00
     "med_peak_extra": "20",      # extra 17:00–19:30 (evening traffic)
-    "med_reply_min": "30",       # a shop that does not answer in this many minutes is skipped
-    "med_max_shops": "5",        # shops a patient can ask for prices at once
+    "med_reply_min": "20",       # a shop that does not answer in this many minutes is skipped
+    "med_max_shops": "1",        # shops a patient asks at a time (one, then auto or manual if it cannot fill it)
     "reminder_hour": "19",       # IST hour for the evening-before fasting reminder
     "welcome_bonus": "500",      # wallet credit for every new patient account (used only under the wallet rules)
     "referral_reward": "500",    # credit to the referrer when the friend completes a first order

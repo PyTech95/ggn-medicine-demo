@@ -546,16 +546,25 @@ def test_v5_shops_quotes_clinics_plans_hr():
     assert shops and all(s["delivery"] >= 30 for s in shops)
     pharmacy = next(s for s in shops if s["name"] == "Swansetu Partner Pharmacy")
     other = next(s for s in shops if s["id"] != pharmacy["id"])
+    # one shop at a time: the first declines, the patient picks "auto" and the next nearest open shop gets it
     mo = call("POST", "/api/patient/meds", PATIENT, data={"request": "Dolo 650, 2 strips", "address_id": str(a["id"]),
-                                                          "dist_ids": f"{pharmacy['id']},{other['id']}"})
+                                                          "dist_ids": f"{other['id']},{pharmacy['id']}"})
     grp = [o for o in call("GET", "/api/patient/meds", PATIENT)["orders"] if (o.get("group_id") or o["id"]) == mo["id"]]
-    assert len(grp) == 2 and all(o["status"] == "RX_REVIEW" for o in grp)
-    mine = next(o for o in grp if o["dist_id"] == pharmacy["id"])
-    q = call("POST", f"/api/dist/meds/{mine['id']}/quote", PHARMACY, json={"items": [{"name": "Dolo 650", "qty": 2, "price": 30}]})
-    assert q["status"] == "QUOTED" and q["total"] == 60 + q["delivery_fee"]
-    call("POST", f"/api/patient/meds/{mine['id']}/approve", PATIENT, json={"pay_method": "cod"})
-    grp = {o["id"]: o for o in call("GET", "/api/patient/meds", PATIENT)["orders"] if (o.get("group_id") or o["id"]) == mo["id"]}
-    assert grp[mine["id"]]["status"] == "CONFIRMED" and all(o["status"] == "CANCELLED" for k, o in grp.items() if k != mine["id"])
+    assert len(grp) == 1 and grp[0]["dist_id"] == other["id"] and grp[0]["status"] == "RX_REVIEW"
+    # while a shop is working on it, "auto" is refused; once the patient gives up on that shop, auto finds the next
+    nxt = call("POST", f"/api/patient/meds/{mo['id']}/auto-next", PATIENT, ok=False)
+    assert "already working" in nxt["error"]
+    call("POST", f"/api/patient/meds/{mo['id']}/cancel", PATIENT)
+    nxt = call("POST", f"/api/patient/meds/{mo['id']}/auto-next", PATIENT)
+    grp = [o for o in call("GET", "/api/patient/meds", PATIENT)["orders"] if (o.get("group_id") or o["id"]) == mo["id"]]
+    assert len(grp) == 2 and nxt["id"] in [o["id"] for o in grp]
+    mine = next((o for o in grp if o["id"] == nxt["id"]), None)
+    assert mine["status"] == "RX_REVIEW" and mine["auto_next"] == 1
+    if mine["dist_id"] == pharmacy["id"]:
+        q = call("POST", f"/api/dist/meds/{mine['id']}/quote", PHARMACY, json={"items": [{"name": "Dolo 650", "qty": 2, "price": 30}]})
+        assert q["status"] == "QUOTED" and q["total"] == 60 + q["delivery_fee"]
+        a2 = call("POST", f"/api/patient/meds/{mine['id']}/approve", PATIENT, json={"pay_method": "cod"})
+        assert a2["status"] == "CONFIRMED" and a2["delivery"]
     # a lab adds clinics; one shares its location by link; Admin activates it and it logs in with a password
     r = call("POST", "/api/lab/clinics", LAB, json={"bulk": "Test Clinic One, 9733330001, Sector 40\n"
                                                            "Test Clinic Two, 9733330002, https://maps.google.com/?q=28.45,77.06"})

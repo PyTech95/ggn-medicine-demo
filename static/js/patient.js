@@ -111,7 +111,7 @@ async function patientMeds() {
       if (grp.length === 1) { (DONE.includes(grp[0].status) ? pastCards : cards).push(medCard(grp[0])); return; }
       (grp.some(o => ['RX_REVIEW', 'QUOTED'].includes(o.status)) ? cards : pastCards).push(compareCard(grp));
     });
-    $('#pm').innerHTML = `<div class="card hero-card"><h3>Order medicines</h3><p class="small">Upload the prescription and ask up to ${d.max_shops} nearby open shops for their price. Each shows its discount, rating and the delivery charge for its distance (${rupee(d.fee_base)} + ${rupee(d.fee_per_km)} a km). Choose the one you like; a rider brings it.</p>
+    $('#pm').innerHTML = `<div class="card hero-card"><h3>Order medicines</h3><p class="small">Upload the prescription and choose a nearby open shop: each shows its discount, rating and the delivery charge for its distance (${rupee(d.fee_base)} + ${rupee(d.fee_per_km)} a km). The shop sends its price; approve it and a rider brings your medicines.</p>
       <button class="btn block light" onclick="newMedModal()">Upload prescription</button></div>
       ${cards.length ? '<div class="sec">Current orders</div>' + cards.join('') : ''}
       ${pastCards.length ? '<div class="sec">Past orders</div>' + pastCards.join('') : ''}
@@ -132,7 +132,7 @@ function medCard(o) {
   else if (o.status === 'RX_REVIEW') actn = `<div class="small muted mt">${esc(o.pharmacy ? o.pharmacy.name : 'The pharmacy')} is checking your prescription.</div><button class="btn sm plain mt" onclick="cancelMed(${o.id})">Cancel order</button>`;
   if (['RX_REVIEW', 'QUOTED', 'CONFIRMED', 'OUT_FOR_DELIVERY'].includes(o.status)) actn += `<button class="btn sm ghost mt" onclick="medChat(${o.id})">Chat with the shop</button>`;
   else if (o.otp) actn = `<div class="otp-line mt">Delivery OTP <b>${esc(o.otp)}</b><span class="tiny muted">Share it only when the parcel is in your hands</span></div>${o.rider ? `<div class="small mt">${esc(o.rider.name)} is delivering</div>` : ''}${o.track_url ? `<a class="btn block mt" href="${esc(o.track_url)}" target="_blank" rel="noopener">Track live</a>` : ''}`;
-  else if (['REJECTED', 'EXPIRED'].includes(o.status)) actn = `<div class="note small mt">${esc(o.reject_reason)}</div><button class="btn sm mt" onclick="resendModal(${o.id})">Ask other shops</button>`;
+  else if (['REJECTED', 'EXPIRED'].includes(o.status)) actn = `<div class="note small mt">${esc(o.reject_reason)}</div>${nextShopButtons(o.id)}`;
   else if (o.status === 'DELIVERED') actn = `${o.delivery ? `<div class="small muted mt">Delivered to ${esc(o.delivery.pod_name || '')} · ${fmtDT(o.delivered_at)}</div>` : `<div class="small muted mt">Delivered ${fmtDT(o.delivered_at)}</div>`}${o.saved ? `<div class="tiny ok">Saved ${rupee(o.saved)} with generics</div>` : ''}
     <div class="row gap mt"><button class="btn ghost grow" onclick="refillModal(${o.id},${o.refill_days || 0})">${o.refill_due ? 'Reminder ' + fmtDay(new Date(o.refill_due + 'T09:00:00+05:30').getTime() / 1000) : 'Remind me'}</button><button class="btn grow" onclick="reorderMed(${o.id})">Reorder</button></div>
     <label class="chk mt ${o.sub_active ? 'on' : ''}"><input type="checkbox" ${o.sub_active ? 'checked' : ''} onchange="medSubscribe(${o.id}, this.checked)"><div class="small"><b>Every month from this shop</b><div class="tiny muted">${o.sub_active && o.sub_next ? 'Next order around ' + fmtDay(new Date(o.sub_next + 'T09:00:00+05:30').getTime() / 1000) + '. ' : ''}The shop confirms the price and sends it; pay at delivery.</div></div></label>
@@ -150,9 +150,9 @@ function newMedModal() {
     [...$('#mrx').files].slice(0, 4).forEach(f => fd.append('files', f));
     fd.append('request', $('#mrq').value); fd.append('member_id', $('#mmb').value); fd.append('address_id', $('#mad').value);
     const ids = $$('input[name=mshop]:checked').map(c => c.value); if (!ids.length && $('#mshops')) return toast('Choose at least one shop', 'err');
-    fd.append('dist_ids', ids.join(',')); fd.append('auto_next', $('#mauto') && $('#mauto').checked ? '1' : '0');
+    fd.append('dist_ids', ids.join(','));
     $('#mgo').disabled = true;
-    const r = await act(() => api('POST', '/api/patient/meds', undefined, fd), 'Sent. The shops will send their prices shortly.');
+    const r = await act(() => api('POST', '/api/patient/meds', undefined, fd), 'Sent. The shop will send its price shortly.');
     $('#mgo').disabled = false;
     if (r) { closeModal(); patientMeds(); }
   };
@@ -162,8 +162,8 @@ function newMedModal() {
       <label class="f" for="mrq">Or write what you need</label><textarea class="in" id="mrq" rows="3" placeholder="e.g. Telmisartan 40 mg, 2 strips"></textarea>
       <label class="f" for="mmb">For</label><select class="in" id="mmb">${mems.map(m => `<option value="${m.id}">${esc(m.name)} (${esc(m.relation)})</option>`).join('')}</select>
       <label class="f" for="mad">Deliver to</label>${adrs.length ? `<select class="in" id="mad">${adrs.map(a => `<option value="${a.id}">${esc(a.label)} · ${esc(a.sector)}</option>`).join('')}</select>` : '<div class="note small">Add a delivery address in our service area first.</div>'}
-      ${adrs.length ? `<label class="f">Ask up to ${(S.meds && S.meds.max_shops) || 5} open shops near you for their price</label><div id="mshops" class="col shop-list"><div class="small muted">Finding shops…</div></div>
-      <label class="chk mt"><input type="checkbox" id="mauto"><div class="small">If a shop cannot fill it or does not reply in ${(S.meds && S.meds.reply_min) || 30} minutes, send it to the next nearest open shop automatically</div></label>` : ''}
+      ${adrs.length ? `<label class="f">Choose a shop near you</label><div id="mshops" class="col shop-list"><div class="small muted">Finding shops…</div></div>
+      <div class="tiny muted mt">The shop sends its price within ${(S.meds && S.meds.reply_min) || 20} minutes. If it cannot, you can send it to another shop yourself or let us pick the nearest open one.</div>` : ''}
       <div class="row mt"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn" id="mgo" ${adrs.length ? '' : 'disabled'}>Send to the shop</button></div>
       ${adrs.length ? '' : '<button class="btn plain block" onclick="addAddressModal(() => { S.home = null; newMedModal(); })">+ Add address</button>'}`);
     if ($('#mgo')) $('#mgo').onclick = go;

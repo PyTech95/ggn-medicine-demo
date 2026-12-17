@@ -435,7 +435,7 @@ function shopHoursModal() {
 
 /* ------------------------------------------------------------ patient: ask several shops, compare, resend */
 function shopRows(list, max) {
-  return list.length ? list.map((x, i) => `<label class="chk ${i === 0 ? 'on' : ''}"><input type="checkbox" name="mshop" value="${x.id}" ${i === 0 ? 'checked' : ''} onchange="shopPick(this, ${max})">
+  return list.length ? list.map((x, i) => `<label class="chk ${i === 0 ? 'on' : ''}"><input type="${max > 1 ? 'checkbox' : 'radio'}" name="mshop" value="${x.id}" ${i === 0 ? 'checked' : ''} onchange="shopPick(this, ${max})">
     <div class="grow"><div class="row"><b>${esc(x.name)}</b>${x.discount_pct ? `<span class="pill green">${x.discount_pct}% off</span>` : ''}</div>
     <div class="tiny muted">${x.km} km · delivery ${rupee(x.delivery)}${x.extra_why ? ' (' + esc(x.extra_why) + ')' : ''} · about ${x.eta_min} min${x.rating ? ` · ★ ${x.rating} (${x.ratings})` : ' · new'}${x.featured ? ' · recommended' : ''}</div><div class="tiny muted">${esc(x.hours)}</div></div></label>`).join('')
     : '<div class="note small">No shop near this address is open right now.</div>';
@@ -459,10 +459,11 @@ function compareCard(grp) {
       ${o.status === 'QUOTED' ? `<div class="right"><b>${rupee(o.total)}</b>${o === quoted[0] && quoted.length > 1 ? '<div class="tiny ok">Lowest</div>' : ''}</div>` : moPill(o.status)}</div>
       ${o.status === 'QUOTED' ? `<details class="mt"><summary class="tiny">See items</summary><table class="mini">${o.items.map(i => `<tr><td>${esc(i.name)} × ${i.qty}</td><td class="r">${rupee(i.qty * i.price)}</td></tr>`).join('')}</table>${o.pharmacist_note ? `<div class="tiny muted">${esc(o.pharmacist_note)}</div>` : ''}</details>
         <div class="row gap mt"><button class="btn sm ghost" onclick="medChat(${o.id})">Chat</button><button class="btn sm grow" onclick="approveMed(${o.id})">Choose this shop · ${rupee(o.total)}</button></div>` : ''}</div>`;
-  return `<div class="card"><div class="row"><b>Prices for your prescription</b><span class="tiny muted">${fmtDT(base.created)}</span></div>
-    <div class="small muted">${esc(base.patient_name)} · asked ${grp.length} shop${grp.length > 1 ? 's' : ''}${base.auto_next ? ' · next shop is tried automatically' : ''}</div>
+  const last = grp[grp.length - 1];
+  return `<div class="card"><div class="row"><b>Your prescription</b><span class="tiny muted">${fmtDT(base.created)}</span></div>
+    <div class="small muted">${esc(base.patient_name)} · ${grp.length} shop${grp.length > 1 ? 's' : ''} tried${last.auto_next ? ' · next shop chosen automatically' : ''}</div>
     ${[...quoted, ...waiting, ...closed].map(row).join('')}
-    <div class="row gap mt"><button class="btn sm plain" onclick="resendModal(${base.id})">Ask more shops</button>${waiting.length || quoted.length ? `<button class="btn sm plain" onclick="cancelGroup(${JSON.stringify([...waiting, ...quoted].map(o => o.id))})">Cancel all</button>` : ''}</div></div>`;
+    ${waiting.length || quoted.length ? `<div class="row gap mt"><button class="btn sm plain" onclick="cancelGroup(${JSON.stringify([...waiting, ...quoted].map(o => o.id))})">Cancel</button></div>` : nextShopButtons(last.id)}</div>`;
 }
 async function cancelGroup(ids) {
   if (!await confirmBox('Cancel this request?', 'All the shops you asked stop working on it.', 'Cancel request')) return;
@@ -475,13 +476,12 @@ async function resendModal(id) {
   const asked = new Set(grp.map(x => x.pharmacy && x.pharmacy.id));
   const list = (await api('GET', `/api/patient/shops?lat=${o.lat}&lng=${o.lng}`).catch(() => [])).filter(x => !asked.has(x.id));
   const max = S.meds.max_shops || 5;
-  modal(`<h3>Ask other shops</h3><p class="small muted">Your prescription goes to the shops you tick. Each sends its price, or says it does not have the medicines.</p>
+  modal(`<h3>Choose another shop</h3><p class="small muted">Your prescription goes to the shop you choose. It sends its price within ${S.meds.reply_min || 20} minutes, or says it does not have the medicines.</p>
     <div class="col shop-list">${shopRows(list, max)}</div>
-    <label class="chk mt"><input type="checkbox" id="rsauto"><div class="small">If a shop cannot fill it or does not reply in ${S.meds.reply_min || 30} minutes, send it to the next nearest open shop automatically</div></label>
     <div class="row mt"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn" id="rsgo" ${list.length ? '' : 'disabled'}>Send</button></div>`, { wide: true });
   if ($('#rsgo')) $('#rsgo').onclick = async () => {
     const ids = $$('input[name=mshop]:checked').map(c => +c.value);
-    if (await act(() => api('POST', `/api/patient/meds/${id}/resend`, { dist_ids: ids, auto_next: $('#rsauto').checked }), 'Sent to the shops')) { closeModal(); patientMeds(); }
+    if (await act(() => api('POST', `/api/patient/meds/${id}/resend`, { dist_ids: ids }), 'Sent to the shop')) { closeModal(); patientMeds(); }
   };
 }
 
@@ -539,4 +539,13 @@ async function pendingClinics(sel) {
 async function activateClinic(id) {
   const r = await act(() => api('POST', `/api/admin/clinics/${id}/activate`)); if (!r) return;
   showPassword(r); pendingClinics('#v5pc'); partnerExtras('#v5pw');
+}
+
+function nextShopButtons(id) {
+  return `<div class="note small mt">This shop could not fill it. How should we find another?</div>
+    <div class="row gap mt"><button class="btn sm grow" onclick="autoNext(${id})">Auto: nearest open shop</button><button class="btn sm ghost grow" onclick="resendModal(${id})">Manual: I will choose</button></div>`;
+}
+async function autoNext(id) {
+  const r = await act(() => api('POST', `/api/patient/meds/${id}/auto-next`));
+  if (r) { toast(`Sent to ${r.shop}`); patientMeds(); }
 }
