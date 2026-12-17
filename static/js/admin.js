@@ -1,9 +1,9 @@
 'use strict';
 /* Super Admin panel */
 const ADMIN_TABS_ALL = [['live', 'Live operations'], ['zones', 'Zones and riders plan'], ['bookings', 'Bookings'], ['meds', 'Medicine orders'], ['riders', 'Riders'], ['partners', 'Labs and partners'], ['support', 'Support'], ['consults', 'Doctor calls'],
-  ['finance', 'Finance'], ['coupons', 'Coupons'], ['analytics', 'Analytics'], ['staff', 'Staff and logs'], ['settings', 'Settings']];
+  ['finance', 'Finance'], ['plans', 'Partner plans'], ['coupons', 'Coupons'], ['analytics', 'Analytics'], ['insights', 'Insights'], ['staff', 'Staff and logs'], ['hr', 'Staff payroll'], ['settings', 'Settings']];
 const isSuper = () => S.user && S.user.staff_role === 'super';
-const adminTabs = () => ADMIN_TABS_ALL.filter(([k]) => isSuper() || !['settings', 'staff'].includes(k));
+const adminTabs = () => ADMIN_TABS_ALL.filter(([k]) => isSuper() || !['settings', 'staff', 'hr'].includes(k));
 const RCOL = r => r.mins_since >= 5 ? '#C2410C' : r.status === 'busy' ? '#0E5E6F' : r.status === 'available' ? '#15936B' : r.status === 'break' ? '#B7791F' : '#9AA5AE';
 const SKILL = { collector: 'Trained collector', transport: 'Logistics rider', driver: 'Van driver' };
 
@@ -55,7 +55,8 @@ async function adminPage(tab = 'live') {
   $('#app').innerHTML = deskShell('admin', { super: 'Super Admin', ops: 'Operations', finance: 'Finance' }[S.user.staff_role] || 'Admin', adminTabs(), tab, '<div id="adm">Loading…</div>');
   refreshBell();
   ({ live: adminLive, zones: adminZones, bookings: adminBookings, riders: adminRiders, partners: adminPartners, finance: adminFinance, coupons: adminCoupons,
-    analytics: adminAnalytics, staff: adminStaff, settings: adminSettings, support: adminSupport, meds: adminMeds, consults: adminConsults })[tab]();
+    analytics: adminAnalytics, staff: adminStaff, settings: adminSettings, support: adminSupport, meds: adminMeds, consults: adminConsults,
+    plans: adminPlans, insights: adminInsights, hr: adminHR })[tab]();
 }
 
 /* ------------------------------------------------------------ live operations */
@@ -357,7 +358,8 @@ async function adminPartners() {
     <div class="grid2 mt"><div class="panel"><div class="ph">Clinic pickup points${isSuper() ? '<button class="btn sm" onclick="clinicModal()">+ Add</button>' : ''}</div><div class="scroll-x"><table class="tbl"><thead><tr><th>Name</th><th>Area</th><th>Phone</th><th></th></tr></thead><tbody>
       ${d.clinics.map(c => `<tr><td><b>${esc(c.name)}</b>${c.active ? '' : ' <span class="pill grey">off</span>'}</td><td>${esc(c.sector)}</td><td class="small">${esc(c.phone || '')}</td><td>${isSuper() ? `<button class="btn sm ghost" onclick='clinicModal(${JSON.stringify(c).replace(/'/g, '&#39;')})'>Edit</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div>
     <div class="panel"><div class="ph">Distributors and pharmacies${isSuper() ? '<button class="btn sm" onclick="distModal()">+ Add</button>' : ''}</div><div class="scroll-x"><table class="tbl"><thead><tr><th>Name</th><th>Warehouse</th><th>Fees</th><th>30 days</th><th></th></tr></thead><tbody>
-      ${d.distributors.map(x => `<tr><td><b>${esc(x.name)}</b>${x.retail ? ' <span class="pill teal">Pharmacy</span>' : ''}<div class="tiny muted">${esc(x.gst || '')}${x.email ? ' · ' + esc(x.email) : ''}</div></td><td class="small">${esc(x.sector)}</td><td class="small">${rupee(x.fee_base)} + ${rupee(x.fee_per_km)}/km after 3 km · cold ${rupee(x.cold_fee)}</td><td>${x.month}</td><td>${isSuper() ? `<button class="btn sm ghost" onclick='distModal(${JSON.stringify(x).replace(/'/g, '&#39;')})'>Edit</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div></div>`;
+      ${d.distributors.map(x => `<tr><td><b>${esc(x.name)}</b>${x.retail ? ' <span class="pill teal">Pharmacy</span>' : ''}<div class="tiny muted">${esc(x.gst || '')}${x.email ? ' · ' + esc(x.email) : ''}</div></td><td class="small">${esc(x.sector)}</td><td class="small">${rupee(x.fee_base)} + ${rupee(x.fee_per_km)}/km after 3 km · cold ${rupee(x.cold_fee)}</td><td>${x.month}</td><td>${isSuper() ? `<button class="btn sm ghost" onclick='distModal(${JSON.stringify(x).replace(/'/g, '&#39;')})'>Edit</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div></div><div id="v5pw"></div>`;
+  partnerExtras('#v5pw');
 }
 function placeModal(title, fields, r, url, extra = {}) {
   modal(`<h3>${esc(title)}</h3>${fields}<label class="f">Location on map</label><div id="pickmap" class="map" style="height:220px"></div><div id="plc" class="small muted mt">${r.lat ? esc(r.sector || '') : 'Tap the map to drop a pin.'}</div>
@@ -501,8 +503,7 @@ async function adminSettings() {
     <div class="panel"><div class="ph">Fees and pay</div><div class="pb">
       ${inp('collection_fee', 'Home collection fee (₹)')}${inp('free_above', 'Free home collection above (₹)')}${inp('per_job_incentive', 'Default per-job pay for new riders (₹)')}${inp('pickup_fee', 'Clinic pickup fee charged to labs (₹)')}
       ${inp('delivery_base', 'Distributor delivery base fee (₹, first 3 km)')}${inp('delivery_per_km', 'Delivery fee per km after 3 km (₹)')}${inp('delivery_cold_fee', 'Cold-chain surcharge (₹)')}
-      ${inp('med_delivery_fee', 'Patient medicine order delivery fee (₹)')}${inp('med_free_above', 'Free medicine delivery above (₹)')}
-      ${inp('referral_welcome', 'Welcome credit for a referred patient (₹)')}${inp('referral_reward', 'Referral reward after the friend’s first test (₹)')}${inp('wallet_max_pct', 'Wallet can pay up to (% of a bill)')}
+      ${inp('med_free_above', 'Free medicine delivery above (₹, 0 = always charge)')}
       ${inp('temp_min', 'Sample cool box: lowest °C')}${inp('temp_max', 'Sample cool box: highest °C', 'Readings outside this range raise an alert')}${inp('reminder_hour', 'Evening reminder hour (0–23, IST)', 'Patients with a visit tomorrow get a fasting reminder by app and email')}</div></div>
     <div class="panel"><div class="ph">Connected services</div><div class="pb">
       ${live(ig.payments, 'Payment gateway · Razorpay', 'RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET')}${live(ig.upi_qr, 'UPI QR to your bank', 'UPI_VPA')}
@@ -511,13 +512,15 @@ async function adminSettings() {
       ${live(ig.whatsapp, 'WhatsApp updates · Meta Cloud API', 'WHATSAPP_TOKEN, WHATSAPP_PHONE_ID')}${live(!ig.demo_mode, 'Production mode', 'DEMO_MODE=0 hides demo logins and on-screen OTPs')}
       <p class="tiny muted mt">Keys are added as environment variables on the server, never in the app. Each service switches from simulated to live as soon as its keys are present.</p></div></div></div>
     <div class="row gap mt"><button class="btn" onclick="saveSettings()">Save settings</button></div>
+    <h2 class="mt2">Wallet, booking, medicines and partner plans</h2><div id="v5set">Loading…</div>
     <div class="panel mt" id="emailp"><div class="ph">Email</div><div class="pb muted">Loading…</div></div>
     ${S.cfg.demo ? `<div class="panel mt"><div class="ph">Demo data</div><div class="pb"><p class="small muted">Reset brings back the starting demo: the 5-rider plan, bookings, riders, labs and alerts.</p><button class="btn red" onclick="resetDemo()">Reset demo data</button></div></div>` : ''}`;
   emailPanel('#emailp');
+  v5SettingsPanel('#v5set');
 }
 async function saveSettings() {
   const settings = {};
-  ['offer_window', 'slot_capacity', 'max_jobs', 'geofence_m', 'sla_minutes', 'sim_speed', 'collection_fee', 'free_above', 'per_job_incentive', 'pickup_fee', 'delivery_base', 'delivery_per_km', 'delivery_cold_fee', 'med_delivery_fee', 'med_free_above', 'reminder_hour', 'referral_welcome', 'referral_reward', 'wallet_max_pct', 'temp_min', 'temp_max'].forEach(k => { const el = $('#s_' + k); if (el) settings[k] = el.value; });
+  ['offer_window', 'slot_capacity', 'max_jobs', 'geofence_m', 'sla_minutes', 'sim_speed', 'collection_fee', 'free_above', 'per_job_incentive', 'pickup_fee', 'delivery_base', 'delivery_per_km', 'delivery_cold_fee', 'med_free_above', 'reminder_hour', 'temp_min', 'temp_max'].forEach(k => { const el = $('#s_' + k); if (el) settings[k] = el.value; });
   settings.wider_fallback = $('#s_wider_fallback').checked ? 1 : 0;
   if (await act(() => api('POST', '/api/admin/settings', { settings }), 'Settings saved')) S.cfg = await api('GET', '/api/config');
 }

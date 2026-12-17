@@ -235,13 +235,17 @@ async def save_product(req: Request, ud=Depends(dist_of)):
     name = (b.get("name") or "").strip()[:80]
     if not name:
         raise HTTPException(400, "Enter a product name")
-    vals = (name, (b.get("pack") or "")[:60], int(bool(b.get("cold_chain"))), float(b.get("mrp") or 0),
-            int(bool(b.get("active", 1))))
+    try:
+        vals = (name, (b.get("pack") or "")[:60], int(bool(b.get("cold_chain"))), float(b.get("mrp") or 0),
+                int(bool(b.get("active", 1))), max(0.0, float(b.get("rate") or 0)), max(0, int(b.get("stock") or 0)))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Check the MRP, rate and stock")
     if b.get("id"):
-        x("UPDATE products SET name=?, pack=?, cold_chain=?, mrp=?, active=? WHERE id=? AND dist_id=?",
+        x("UPDATE products SET name=?, pack=?, cold_chain=?, mrp=?, active=?, rate=?, stock=? WHERE id=? AND dist_id=?",
           (*vals, b["id"], d["id"]))
     else:
-        x("INSERT INTO products(name,pack,cold_chain,mrp,active,dist_id) VALUES(?,?,?,?,?,?)", (*vals, d["id"]))
+        x("INSERT INTO products(name,pack,cold_chain,mrp,active,rate,stock,dist_id) VALUES(?,?,?,?,?,?,?,?)",
+          (*vals, d["id"]))
     return {"ok": True}
 
 

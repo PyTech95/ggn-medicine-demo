@@ -11,6 +11,7 @@ from fastapi.responses import HTMLResponse
 from . import config as C
 from . import geo
 from . import health as H
+from . import v5
 from .auth import auth, digits, need
 from .common import IST, ACTIVE, fmt_ts, get_b, notify, notify_role, report_url, today_ist
 from .db import audit, jl, now, q, setting, x
@@ -310,28 +311,18 @@ def wallet(u=Depends(patient)):
             "ref_code": code, "reward": int(setting("referral_reward")), "welcome": int(setting("referral_welcome")),
             "max_pct": int(setting("wallet_max_pct")),
             "friends": [{"name": f["name"].split(" ")[0], "rewarded": bool(f["ref_rewarded"])} for f in friends],
-            "can_apply": not me["referred_by"] and not has_done}
+            "can_apply": not me["referred_by"] and not has_done, **v5.wallet_extra(u["id"])}
 
 
 @router.post("/api/patient/wallet/apply-code")
 async def apply_code(req: Request, u=Depends(patient)):
+    """Links the friend's code. Both get their credit when this patient completes a first order."""
     code = ((await req.json()).get("code") or "").strip().upper()
-    me = q("SELECT * FROM users WHERE id=?", (u["id"],), one=True)
-    if me["referred_by"]:
-        raise HTTPException(400, "A referral code is already on your account")
-    if q("SELECT id FROM bookings WHERE user_id=? AND type='home' AND status NOT IN ('CANCELLED','PAYMENT_PENDING')",
-         (u["id"],), one=True):
-        raise HTTPException(400, "Referral codes are for new patients before their first test")
-    ref = q("SELECT * FROM users WHERE ref_code=? AND active=1", (code,), one=True)
-    if not ref or ref["id"] == u["id"]:
-        raise HTTPException(400, "This referral code is not valid")
-    x("UPDATE users SET referred_by=? WHERE id=?", (ref["id"], u["id"]))
-    amt = int(setting("referral_welcome"))
-    H.wallet_add(u["id"], amt, "welcome", f"Welcome credit from {ref['name'].split(' ')[0]}'s invite", code)
-    notify(ref["id"], "A friend joined with your code", f"{me['name'].split(' ')[0]} joined. You get "
-                                                         f"₹{int(setting('referral_reward'))} when their first sample "
-                                                         f"is collected.", "#/p/wallet")
-    return {"ok": True, "credit": amt, "balance": H.wallet_balance(u["id"])}
+    ref = v5.link_referral(u["id"], code)
+    if not ref:
+        raise HTTPException(400, "Enter a referral code")
+    return {"ok": True, "pending": int(setting("referral_welcome")), "balance": H.wallet_balance(u["id"]),
+            "from": ref["name"].split(" ")[0]}
 
 
 # ------------------------------------------------------------------ checkup finder

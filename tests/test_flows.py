@@ -296,12 +296,14 @@ def test_patient_medicine_order_end_to_end():
     assert mo["status"] == "RX_REVIEW" and len(mo["rx_urls"]) == 1
     q = call("POST", f"/api/dist/meds/{mo['id']}/quote", PHARMACY,
              json={"items": [{"name": "Pantoprazole 40 mg", "pack": "Strip", "qty": 2, "price": 118}], "note": "ok"})
-    assert q["status"] == "QUOTED" and q["subtotal"] == 236 and q["total"] == 236 + 40
+    # v5: delivery is charged by distance from the shop (base + per km, at least the minimum)
+    assert q["status"] == "QUOTED" and q["subtotal"] == 236 and q["delivery_fee"] >= 30 and q["km"] is not None
+    assert q["total"] == 236 + q["delivery_fee"]
     a = call("POST", f"/api/patient/meds/{mo['id']}/approve", PATIENT, json={"pay_method": "cod"})
     assert a["status"] == "CONFIRMED" and a["otp"] and a["delivery"]
     bid = a["booking_id"]
     b = call("GET", f"/api/bookings/{bid}", ADMIN)
-    assert b["cod_amount"] == 276 and b["subtype"] == "patient"
+    assert b["cod_amount"] == q["total"] and b["subtype"] == "patient"
     # a logistics rider picks it up at the pharmacy and delivers with the OTP the patient received
     call("POST", f"/api/admin/bookings/{bid}/assign", ADMIN, json={"rider_id": 6})   # Sunil, logistics rider
     rider = SUNIL
@@ -385,7 +387,9 @@ def test_v4_referral_wallet_temperatures_smart_report_share_consult():
     bad = call("POST", "/api/patient/wallet/apply-code", "7344445555", ok=False, json={"code": "NOPE1"})
     assert "not valid" in bad["error"]
     ok = call("POST", "/api/patient/wallet/apply-code", "7344445555", json={"code": "ankit250"})
-    assert ok["credit"] == 100 and ok["balance"] == 100
+    # v5: every new patient gets the welcome credit; the referral credit waits for the first completed order
+    assert ok["pending"] == 500 and ok["balance"] == 500
+    assert call("GET", "/api/patient/wallet", "7344445555")["pending_me"] == 500
     again = call("POST", "/api/patient/wallet/apply-code", "7344445555", ok=False, json={"code": "ANKIT250"})
     assert "already" in again["error"]
     cfg = call("GET", "/api/config")
@@ -401,8 +405,9 @@ def test_v4_referral_wallet_temperatures_smart_report_share_consult():
         "member_id": home["members"][0]["id"], "address_id": addr["id"], "lab_id": 1, "test_ids": [lipid["id"]],
         "date": day, "slot": free[0]["slot"], "contact_main": "7344445555", "pay_method": "cash", "use_wallet": True})
     full = lipid["price"] + (0 if lipid["price"] >= 999 else 49)
-    assert b["wallet_used"] == min(100, int(full * 0.5)) and b["amount"] == full - b["wallet_used"]
-    assert call("GET", "/api/patient/wallet", "7344445555")["balance"] == 100 - b["wallet_used"]
+    # v5 wallet rules: up to 10% of the tests, on orders of ₹500 or more
+    assert b["wallet_used"] == int(lipid["price"] * 0.10) and b["amount"] == full - b["wallet_used"]
+    assert call("GET", "/api/patient/wallet", "7344445555")["balance"] == 500 - b["wallet_used"]
     bid = b["id"]
     wait_until(lambda: next((o for o in call("GET", "/api/rider/home", DEEPAK)["offers"] if o["id"] == bid), None))
     call("POST", f"/api/rider/offers/{bid}/accept", DEEPAK)
@@ -422,7 +427,9 @@ def test_v4_referral_wallet_temperatures_smart_report_share_consult():
     call("POST", f"/api/jobs/{bid}/action", DEEPAK, json={"action": "collect", "box_id": box, "tubes": 1,
                                                           "cash_collected": True, "temp_c": "5.5"})
     after = call("GET", "/api/patient/wallet", PATIENT)
-    assert after["balance"] == before["balance"] + 100      # the friend's first sample was collected
+    assert after["balance"] == before["balance"] + 500      # the friend's first sample was collected
+    friend = call("GET", "/api/patient/wallet", "7344445555")
+    assert friend["balance"] == 500 - b["wallet_used"] + 500 and friend["pending_me"] == 0
     j = call("POST", f"/api/jobs/{bid}/action", DEEPAK, json={"action": "to_lab"})
     wait_until(lambda: call("GET", f"/api/bookings/{bid}", DEEPAK)["flags"].get("at_lab"), 90)
     call("POST", "/api/lab/receive", LAB, json={"box_id": box, "otp": j["handover_otp"], "tubes": 1, "temp_c": 9.4})
@@ -527,3 +534,45 @@ def test_v4_medicine_generics_refill_reorder():
     qq = call("POST", f"/api/dist/meds/{o['id']}/quote", "9810000202", json={"items": [
         {"name": "Metformin 500 mg SR", "qty": 4, "price": 36, "alt_name": "Metformin 500 mg SR · generic", "alt_price": 18}]})
     assert qq["items"][0]["alt"]["price"] == 18 and qq["can_save"] == 72
+
+
+def test_v5_shops_quotes_clinics_plans_hr():
+    """v5: several shops quote one prescription, the patient picks one and the others close; distance-based
+    delivery; a lab adds clinics that share their location by link and Admin activates them with a password;
+    partner plans; staff payroll."""
+    home = call("GET", "/api/patient/home", PATIENT)
+    a = home["addresses"][0]
+    shops = call("GET", "/api/patient/shops", PATIENT, params={"lat": a["lat"], "lng": a["lng"]})
+    assert shops and all(s["delivery"] >= 30 for s in shops)
+    pharmacy = next(s for s in shops if s["name"] == "Swansetu Partner Pharmacy")
+    other = next(s for s in shops if s["id"] != pharmacy["id"])
+    mo = call("POST", "/api/patient/meds", PATIENT, data={"request": "Dolo 650, 2 strips", "address_id": str(a["id"]),
+                                                          "dist_ids": f"{pharmacy['id']},{other['id']}"})
+    grp = [o for o in call("GET", "/api/patient/meds", PATIENT)["orders"] if (o.get("group_id") or o["id"]) == mo["id"]]
+    assert len(grp) == 2 and all(o["status"] == "RX_REVIEW" for o in grp)
+    mine = next(o for o in grp if o["dist_id"] == pharmacy["id"])
+    q = call("POST", f"/api/dist/meds/{mine['id']}/quote", PHARMACY, json={"items": [{"name": "Dolo 650", "qty": 2, "price": 30}]})
+    assert q["status"] == "QUOTED" and q["total"] == 60 + q["delivery_fee"]
+    call("POST", f"/api/patient/meds/{mine['id']}/approve", PATIENT, json={"pay_method": "cod"})
+    grp = {o["id"]: o for o in call("GET", "/api/patient/meds", PATIENT)["orders"] if (o.get("group_id") or o["id"]) == mo["id"]}
+    assert grp[mine["id"]]["status"] == "CONFIRMED" and all(o["status"] == "CANCELLED" for k, o in grp.items() if k != mine["id"])
+    # a lab adds clinics; one shares its location by link; Admin activates it and it logs in with a password
+    r = call("POST", "/api/lab/clinics", LAB, json={"bulk": "Test Clinic One, 9733330001, Sector 40\n"
+                                                           "Test Clinic Two, 9733330002, https://maps.google.com/?q=28.45,77.06"})
+    assert r["added"] == 2
+    lc = {c["name"]: c for c in call("GET", "/api/lab/clinics", LAB)["clinics"]}
+    assert lc["Test Clinic Two"]["loc_set"] == 1 and lc["Test Clinic One"]["loc_set"] == 0
+    tok = lc["Test Clinic One"]["loc_link"].split("/loc/")[1]
+    assert requests.post(B + "/loc/" + tok, json={"lat": 28.4497, "lng": 77.0598}).json()["ok"]
+    pend = {c["name"]: c for c in call("GET", "/api/admin/pending-clinics", ADMIN)}
+    act = call("POST", f"/api/admin/clinics/{pend['Test Clinic One']['id']}/activate", ADMIN)
+    login = requests.post(B + "/api/auth/password-login", json={"ident": act["phone"], "password": act["password"]}).json()
+    assert login["user"]["role"] == "clinic"
+    ch = requests.get(B + "/api/clinic/home", headers={"Authorization": "Bearer " + login["token"]}).json()
+    assert [l["name"] for l in ch["labs"]] == ["Partner Lab A"]     # a lab's own clinic sends only to that lab
+    # partner plans and staff payroll
+    plans = call("GET", "/api/admin/plans", ADMIN)
+    assert any(p["kind"] == "shop" and p["due_soon"] for p in plans["partners"])
+    assert call("GET", "/api/partner/subscription", PHARMACY)["plans"][0]["months"] == 1 and not \
+        call("GET", "/api/partner/subscription", PHARMACY)["expired"]
+    assert call("POST", "/api/admin/hr/payroll", ADMIN, json={"month": "2026-11"})["slips"] >= 1

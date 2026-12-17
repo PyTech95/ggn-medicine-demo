@@ -168,10 +168,17 @@ def notify_patient(b, key, **extra):
            kind=key)
     if key == "collected":
         try:
-            from .health import referral_reward
-            referral_reward(b)
+            from .v5 import first_order_done, set_drop
+            set_drop(b)
+            first_order_done(b["user_id"], b["code"], "test")
         except Exception as e:  # a reward problem must never break the collection flow
             print("referral reward error:", repr(e))
+    if key == "report":
+        try:
+            from .v5 import share_report
+            share_report(b)
+        except Exception as e:
+            print("report share error:", repr(e))
     if key in EMAIL_KEYS:
         try:
             booking_email(b, key, t, text, lab, rider)

@@ -16,7 +16,8 @@ from .r_public import own_booking
 from .views import booking_view
 
 router = APIRouter()
-LOCKED = ("EN_ROUTE", "ARRIVED", "COLLECTED", "TO_LAB", "DELIVERED", "REPORT_READY", "CANCELLED", "SAMPLE_REJECTED")
+LOCKED = ("COLLECTED", "TO_LAB", "DELIVERED", "REPORT_READY", "CANCELLED", "SAMPLE_REJECTED")
+AT_DOOR = ("EN_ROUTE", "ARRIVED")      # cancelling now costs the visit charge
 
 
 def patient(u=Depends(auth)):
@@ -51,8 +52,38 @@ async def add_member(req: Request, u=Depends(patient)):
         raise HTTPException(400, "Enter a valid age")
     if q("SELECT COUNT(*) AS n FROM members WHERE user_id=?", (u["id"],), one=True)["n"] >= 10:
         raise HTTPException(400, "You can save up to 10 family members")
-    mid = x("INSERT INTO members(user_id,name,relation,age,gender) VALUES(?,?,?,?,?)",
-            (u["id"], name, b.get("relation") or "Family", int(age) if age else None, b.get("gender") or ""))
+    phone, email = _member_contact(b)
+    mid = x("INSERT INTO members(user_id,name,relation,age,gender,phone,email,send_reports) VALUES(?,?,?,?,?,?,?,?)",
+            (u["id"], name, b.get("relation") or "Family", int(age) if age else None, b.get("gender") or "", phone,
+             email, 0 if b.get("send_reports") is False else 1))
+    return q("SELECT * FROM members WHERE id=?", (mid,), one=True)
+
+
+def _member_contact(b):
+    from . import mailer
+    phone = digits(b.get("phone") or "")
+    if phone and (len(phone) != 10 or phone[0] not in "6789"):
+        raise HTTPException(400, "Enter a valid 10-digit mobile number for the member, or leave it empty")
+    email = (b.get("email") or "").strip().lower()[:120]
+    if email and not mailer.valid(email):
+        raise HTTPException(400, "Enter a valid email for the member, or leave it empty")
+    return phone, email
+
+
+@router.put("/api/patient/members/{mid}")
+async def edit_member(mid: int, req: Request, u=Depends(patient)):
+    m = q("SELECT * FROM members WHERE id=? AND user_id=?", (mid, u["id"]), one=True)
+    if not m:
+        raise HTTPException(404, "Member not found")
+    b = await req.json()
+    name = (b.get("name") or m["name"]).strip()[:60]
+    age = b.get("age", m["age"])
+    if age not in (None, "") and not (0 < int(age) < 120):
+        raise HTTPException(400, "Enter a valid age")
+    phone, email = _member_contact(b)
+    x("UPDATE members SET name=?, age=?, gender=?, phone=?, email=?, send_reports=? WHERE id=?",
+      (name, int(age) if age not in (None, "") else None, b.get("gender", m["gender"]) or "", phone, email,
+       0 if b.get("send_reports") is False else 1, mid))
     return q("SELECT * FROM members WHERE id=?", (mid,), one=True)
 
 
@@ -132,7 +163,7 @@ async def create_booking(req: Request, u=Depends(patient)):
     ids = [int(i) for i in b.get("test_ids") or []]
     if not ids:
         raise HTTPException(400, "Choose at least one test or package")
-    tests = q(f"SELECT id,name,price,fasting,sla_min,is_package,tubes FROM tests WHERE lab_id=? AND active=1 AND id IN "
+    tests = q(f"SELECT id,name,price,fasting,sla_min,is_package,tubes,no_wallet FROM tests WHERE lab_id=? AND active=1 AND id IN "
               f"({','.join('?' * len(ids))})", (int(b.get("lab_id") or 0), *ids))
     if len(tests) != len(set(ids)):
         raise HTTPException(400, "Some tests are not available at this lab")
@@ -159,10 +190,13 @@ async def create_booking(req: Request, u=Depends(patient)):
     coupon, disc = coupon_discount(b.get("coupon"), tests_total, u["id"])
     fee = fees_for(tests_total)
     amount = max(0, tests_total + fee - disc)
+    pay_now_off = min(amount, int(setting("pay_now_off") or 0)) if method in ("online", "upi_qr") else 0
+    amount -= pay_now_off
     wallet_used = 0
     if b.get("use_wallet"):
-        from .health import wallet_balance
-        wallet_used = max(0, min(wallet_balance(u["id"]), int(amount * setting("wallet_max_pct") / 100)))
+        from .v5 import wallet_usable
+        eligible = max(0, sum(t["price"] for t in tests if not t.get("no_wallet")) - disc)
+        wallet_used = wallet_usable(u["id"], eligible, amount)
         amount -= wallet_used
     addr = ", ".join(p for p in [a["house"], a["floor"], a["landmark"]] if p)
     rec = dict(code=next_code(), type="home", vehicle="Bike", user_id=u["id"], member_id=m["id"], patient_name=m["name"],
@@ -172,7 +206,7 @@ async def create_booking(req: Request, u=Depends(patient)):
                status="PAYMENT_PENDING" if method != "cash" else "BOOKED", pay_method=method,
                pay_status={"online": "pending", "upi_qr": "pending", "cash": "cash_due"}[method],
                verify_code=code4(), handover_otp=code4(), track_token=token(), created=now(), updated=now(),
-               notes=(b.get("notes") or "")[:300], wallet_used=wallet_used)
+               notes=(b.get("notes") or "")[:300], wallet_used=wallet_used, pay_now_off=pay_now_off)
     bid = x(f"INSERT INTO bookings({','.join(rec.keys())}) VALUES({','.join('?' * len(rec))})", tuple(rec.values()))
     if coupon:
         x("UPDATE coupons SET used=used+1 WHERE code=?", (coupon,))
@@ -182,6 +216,11 @@ async def create_booking(req: Request, u=Depends(patient)):
         event(bid, "patient", f"₹{wallet_used:,} paid from the Swansetu wallet")
     event(bid, "patient", f"Booking placed for {m['name']} at {sv['sector']} (zone {sv['zone_id']}, "
                           f"{sv['territory'] or 'territory'}), {d.isoformat()} {b['slot']}")
+    if pay_now_off:
+        event(bid, "patient", f"₹{pay_now_off} off for paying now")
+    from .common import notify_role
+    notify_role("lab", "New home collection booked", f"{rec['code']}: {m['name']}, {', '.join(t['name'] for t in tests)}"
+                                                     f" · {d.isoformat()} {b['slot']}", "#/lab", lab_id=int(b["lab_id"]))
     out = {}
     if method == "cash":
         event(bid, "system", "Payment: cash on collection")
@@ -254,6 +293,21 @@ async def pay(bid: int, req: Request, u=Depends(auth)):
     return booking_view(get_b(bid))
 
 
+@router.post("/api/bookings/{bid}/pay-at-collection")
+def pay_at_collection(bid: int, u=Depends(patient)):
+    """Online payment did not go through: switch to paying the collector (the pay-now discount goes away)."""
+    b = own_booking(u, bid)
+    if b["status"] != "PAYMENT_PENDING":
+        raise HTTPException(400, "This booking is not waiting for payment")
+    upd(bid, pay_method="cash", pay_status="cash_due", status="BOOKED", amount=b["amount"] + (b.get("pay_now_off") or 0),
+        pay_now_off=0)
+    event(bid, "patient", "Will pay the collector at the visit" +
+          (f" (the ₹{b['pay_now_off']} pay-now discount no longer applies)" if b.get("pay_now_off") else ""))
+    notify_patient(get_b(bid), "confirmed")
+    dispatch({"id": bid})
+    return booking_view(get_b(bid))
+
+
 @router.post("/api/bookings/{bid}/cancel")
 async def cancel(bid: int, req: Request, u=Depends(auth)):
     b = own_booking(u, bid)
@@ -266,10 +320,15 @@ async def cancel(bid: int, req: Request, u=Depends(auth)):
     except Exception:
         reason = ""
     paid = b["pay_status"] in ("paid", "verifying")
-    upd(bid, status="CANCELLED", offer_rider_id=None, cancel_reason=reason,
-        refund_status="pending" if paid and b["amount"] else "", refund_amount=b["amount"] if paid else 0)
+    fee = int(setting("door_cancel_fee") or 0) if b["status"] in AT_DOOR and u["role"] == "patient" else 0
+    refund = max(0, b["amount"] - fee) if paid else 0
+    upd(bid, status="CANCELLED", offer_rider_id=None, cancel_reason=reason, cancel_fee=fee,
+        refund_status="pending" if refund else "", refund_amount=refund,
+        cash_amount=fee if fee and not paid else b.get("cash_amount") or 0)
     event(bid, u["role"], "Booking cancelled" + (f" ({reason})" if reason else "") +
-          (" — refund waiting for Admin approval" if paid and b["amount"] else ""))
+          (f" after the collector set out: visit charge ₹{fee}" + (" kept from the payment" if paid else
+                                                                    " to be paid to the collector") if fee else "") +
+          (" — refund waiting for Admin approval" if refund else ""))
     if b["coupon"]:
         x("UPDATE coupons SET used=MAX(0,used-1) WHERE code=?", (b["coupon"],))
     if b.get("wallet_used"):
@@ -278,7 +337,8 @@ async def cancel(bid: int, req: Request, u=Depends(auth)):
         event(bid, "system", f"₹{b['wallet_used']:,} returned to the wallet")
     if b["rider_id"]:
         from .common import notify_rider
-        notify_rider(b["rider_id"], "Job cancelled", f"{b['code']} was cancelled by the patient")
+        notify_rider(b["rider_id"], "Job cancelled", f"{b['code']} was cancelled by the patient" +
+                     (f". Collect the visit charge of ₹{fee} in cash or UPI." if fee and not paid else ""))
     notify_patient(get_b(bid), "cancelled")
     return booking_view(get_b(bid))
 
@@ -337,8 +397,11 @@ async def rate(bid: int, req: Request, u=Depends(patient)):
         raise HTTPException(400, "Choose 1 to 5 stars")
     if b["status"] not in ("DELIVERED", "REPORT_READY"):
         raise HTTPException(400, "You can rate after the sample is collected")
-    upd(bid, rating=stars, feedback=(body.get("feedback") or "")[:300])
-    event(bid, "patient", f"Patient rated the visit {stars}/5")
+    lab_stars = int(body.get("lab_stars") or 0)
+    if lab_stars and not 1 <= lab_stars <= 5:
+        raise HTTPException(400, "Choose 1 to 5 stars for the lab")
+    upd(bid, rating=stars, feedback=(body.get("feedback") or "")[:300], lab_rating=lab_stars or b.get("lab_rating"))
+    event(bid, "patient", f"Patient rated the collector {stars}/5" + (f" and the lab {lab_stars}/5" if lab_stars else ""))
     if b["rider_id"]:
         r = q("SELECT AVG(rating) AS a FROM bookings WHERE rider_id=? AND rating IS NOT NULL", (b["rider_id"],), one=True)
         x("UPDATE riders SET rating=? WHERE id=?", (round(r["a"] or 4.7, 1), b["rider_id"]))

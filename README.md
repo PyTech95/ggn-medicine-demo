@@ -210,3 +210,16 @@ on a Mac, `brew install xcodegen && cd ios && xcodegen`, open `Swansetu.xcodepro
 upload to App Store Connect (an Apple Developer account is needed).
 
 Built by Pytech Digital Private Limited.
+
+## v5 (17 Dec 2026) — client meeting changes
+- **App entry:** location is required before anything else in the apps; four doors — Patient, Medical shop, Distributor, Diagnostic (lab / clinic) — plus a rider/staff login. Partners log in with an ID (mobile or email) and a password made by Admin (`/api/auth/password-login`); patients use OTP.
+- **Wallet and referral:** welcome credit for every new patient; referrer and friend are paid when the friend completes a first order (test collected or medicines delivered) and see it as pending until then; wallet pays up to a set % of orders above a minimum, never on excluded tests or medicines. All in Admin → Settings.
+- **Tests first, then labs:** the booking wizard picks tests from one catalogue, then compares labs by distance, rating and price (featured labs first). Pay now gets a discount; paying at collection shows the door-cancel visit charge. Patients rate the collector and the lab.
+- **Medicines:** a patient asks up to 5 open shops at once; each quotes or declines; the patient chooses one and the others close. Delivery is charged by road distance (base + per km, minimum, night and evening extras) and shown as its own line. A shop that does not answer in 30 minutes is skipped, and (if the patient chose it) the next nearest open shop is asked. Shops set hours or 24×7 and go online/offline. Monthly orders from the same shop, chat and photos with the shop, shop and rider ratings.
+- **Distributors and shops:** distributors keep products with trade rates and stock and supply clinics, hospitals and medical shops only; shops compare distributors' rates and place bulk orders that are dispatched with our riders.
+- **Diagnostics:** labs add their clinics (one by one or pasted in bulk); each clinic shares its location through a link (`/loc/...`); Admin activates clinics and makes their login. Clinics call a rider and choose the lab (their usual lab is preselected; a lab's own clinics send only to that lab or chain).
+- **Riders:** samples get a lab drop round (every two hours by default); riders can hand samples to another rider. Admin → Insights shows samples per lab per month (with growth) and each rider's km by job type.
+- **Partner plans:** labs, clinics, distributors and shops get a free trial, then pay 1, 2 or 6 months in advance; reminders from two days before the end; service pauses when a plan ends (Admin can record payments or stop a plan).
+- **Staff payroll:** staff records, joining letters, leave, PF/ESI and monthly salary slips (Admin → Staff payroll).
+- **Reports:** the report and the bill go to the patient by app, email and WhatsApp (simulated until WhatsApp Business is connected), and to a family member's own phone and email when saved.
+- **Maps:** tile requests now send the site origin (OpenStreetMap blocks tiles without a referrer).

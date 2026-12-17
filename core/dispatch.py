@@ -326,6 +326,11 @@ def tick():
         daily_reminders()
     except Exception as e:
         print("care reminders error:", repr(e))
+    try:
+        from .v5 import tick as v5_tick
+        v5_tick()
+    except Exception as e:
+        print("v5 tick error:", repr(e))
     mult = setting("sim_speed") if C.DEMO_MODE else 1
     step = RIDER_SPEED_KMH * mult * 2 / 3600.0
     moving = set()

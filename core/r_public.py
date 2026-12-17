@@ -21,7 +21,7 @@ from .views import booking_view
 
 router = APIRouter()
 DEMO_PHONES = ["9810000001", "9810000014", "9810000011", "9810000016", "9810000018", "9810000101", "9810000999",
-               "9810000998", "9810000201", "9810000202", "9810000002"]
+               "9810000998", "9810000201", "9810000202", "9810000002", "9810000301"]
 
 
 @router.get("/healthz")
@@ -42,7 +42,10 @@ def config():
             "labs": q("SELECT id, name, sector, address, lat, lng, accreditation FROM labs WHERE active=1"),
             "clinics": q("SELECT * FROM clinics WHERE active=1"), "slots": SLOTS, "today": today_ist().isoformat(),
             "settings": {k: setting(k) for k in ("slot_capacity", "offer_window", "geofence_m", "collection_fee",
-                                                 "free_above", "sla_minutes", "sim_speed", "max_jobs", "pickup_fee")}}
+                                                 "free_above", "sla_minutes", "sim_speed", "max_jobs", "pickup_fee",
+                                                 "pay_now_off", "door_cancel_fee", "location_required",
+                                                 "wallet_max_pct", "wallet_min_order", "welcome_bonus",
+                                                 "referral_reward", "referral_welcome", "wallet_on_meds")}}
 
 
 @router.get("/api/demo/accounts")
@@ -91,9 +94,17 @@ async def r_verify_otp(req: Request):
                 raise HTTPException(400, "Enter a valid 10-digit mobile number")
             if q("SELECT id FROM users WHERE phone=?", (phone,), one=True):
                 raise HTTPException(400, "This mobile number already has an account. Log in with the mobile number.")
+        ref = (body.get("ref_code") or "").strip()
+        if ref:     # check the code before creating the account, so a typo does not leave a half sign-up
+            if not q("SELECT id FROM users WHERE ref_code=? AND active=1 AND role='patient'", (ref.upper(),), one=True):
+                raise HTTPException(400, "This referral code is not valid. Check it or leave it empty.")
         uid = x("INSERT INTO users(role,name,phone,email,title,created) VALUES('patient',?,?,?,'Patient',?)",
                 (name, phone, email, now()))
         x("INSERT INTO members(user_id,name,relation,age) VALUES(?,?,'Self',NULL)", (uid, name))
+        from . import v5
+        v5.welcome(uid)
+        if ref:
+            v5.link_referral(uid, ref)
         u = q("SELECT * FROM users WHERE id=?", (uid,), one=True)
         if email:
             mailer.send(email, f"Welcome to {C.BRAND['name']}", f"Welcome, {name.split(' ')[0]}",
@@ -353,6 +364,9 @@ def receipt(code: str, k: str = ""):
 {html.escape(lab['name'] if lab else '')}</p><table><tr><th>Item</th><th class="r">Amount</th></tr>{rows}
 <tr><td>Home collection</td><td class="r">{rupee(b['collection_fee'])}</td></tr>
 {f"<tr><td>Discount {html.escape(b['coupon'] or '')}</td><td class='r'>−{rupee(b['discount'])}</td></tr>" if b['discount'] else ''}
+{f"<tr><td>Paid-now discount</td><td class='r'>−{rupee(b['pay_now_off'])}</td></tr>" if b.get('pay_now_off') else ''}
+{f"<tr><td>Wallet</td><td class='r'>−{rupee(b['wallet_used'])}</td></tr>" if b.get('wallet_used') else ''}
+{f"<tr><td>Visit charge (cancelled at the door)</td><td class='r'>{rupee(b['cancel_fee'])}</td></tr>" if b.get('cancel_fee') else ''}
 <tr><th>Total</th><th class="r">{rupee(b['amount'])}</th></tr></table>
 <p><b>Payment:</b> {pm.get(b['pay_method'], b['pay_method'])} · {html.escape(b['pay_status'] or '')}
 {(' · refund ' + html.escape(b['refund_status'])) if b['refund_status'] else ''}</p>

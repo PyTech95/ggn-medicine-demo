@@ -1,8 +1,8 @@
 'use strict';
 /* Distributor panel: medicine and supply deliveries through the shared rider network */
 const isPharmacy = () => S.user && (S.user.title === 'Partner pharmacy' || (S.dist && S.dist.distributor && S.dist.distributor.retail));
-const DIST_TABS = () => [['', 'Dashboard'], ...(isPharmacy() ? [['meds', 'Patient orders']] : []), ['orders', 'Deliveries'], ['new', 'New order'], ['recipients', 'Recipients'], ['products', 'Products'],
-  ['statement', 'COD and statement'], ['support', 'Support']];
+const DIST_TABS = () => [['', 'Dashboard'], ...(isPharmacy() ? [['meds', 'Patient orders']] : []), ['b2b', isPharmacy() ? 'Bulk order from distributors' : 'Orders from shops'], ['orders', 'Deliveries'], ['new', 'New order'], ['recipients', 'Clinics, hospitals, pharmacies'], ['products', isPharmacy() ? 'Products' : 'Products and stock'],
+  ['statement', 'COD and statement'], ['plan', 'Plan'], ['support', 'Support']];
 
 async function distPage(tab = '') {
   if (!tab && isPharmacy() && !S.pharmacySeen) { S.pharmacySeen = 1; location.hash = '#/dist/meds'; return; }
@@ -40,6 +40,8 @@ async function distPage(tab = '') {
   else if (tab === 'statement') { await load(); $('#dst').innerHTML = distStatementView(S.dist); }
   else if (tab === 'support') { $('#dst').innerHTML = '<div class="d-head"><div><h1>Support</h1><div class="muted">Write to the operations team about deliveries, COD or patient orders.</div></div></div><div class="narrow-col" id="dsthelp"></div>'; helpDesk('#dsthelp'); }
   else if (tab === 'meds') { every(6000, () => { if (!$('#modal').classList.contains('on')) pharmacyOrders(); }); }
+  else if (tab === 'b2b') { await load(); distB2B(); }
+  else if (tab === 'plan') { planPanel('#dst'); }
 }
 function orderTable(rows) {
   if (!rows.length) return '<div class="pb small muted">No orders here.</div>';
@@ -127,10 +129,11 @@ async function importCsv() {
   if (r) $('#ocsvr').innerHTML = `<b>${r.created.length} order(s) created</b> ${esc(r.created.join(', '))}${r.errors.length ? `<div class="err">${r.errors.map(esc).join('<br>')}</div>` : ''}`;
 }
 function recipientsView(d) {
-  return `<div class="d-head"><div><h1>Recipients</h1><div class="muted">Pharmacies, clinics, hospitals and labs you deliver to</div></div><button class="btn" onclick="recipientModal()">+ Add recipient</button></div>
+  return `<div class="d-head"><div><h1>Clinics, hospitals and pharmacies</h1><div class="muted">The places you supply. Patients never order from a distributor directly.</div></div><button class="btn" onclick="recipientModal()">+ Add recipient</button></div>
   <div class="panel"><div class="scroll-x"><table class="tbl"><thead><tr><th>Name</th><th>Type</th><th>Contact</th><th>Address</th><th>Zone</th><th></th></tr></thead><tbody>
   ${d.recipients.map(r => `<tr><td><b>${esc(r.name)}</b></td><td>${esc(r.kind)}</td><td class="small">${esc(r.contact)}<div class="tiny muted">${esc(r.phone)}</div></td><td class="small">${esc(r.address)}<div class="tiny muted">${esc(r.sector)}</div></td><td>${esc(r.zone_id || '—')}</td>
-    <td class="nowrap"><button class="btn sm ghost" onclick='recipientModal(${JSON.stringify(r).replace(/'/g, '&#39;')})'>Edit</button> <button class="btn sm plain" onclick="delRecipient(${r.id})">Remove</button></td></tr>`).join('')}</tbody></table></div></div>`;
+    <td class="nowrap"><button class="btn sm ghost" onclick='recipientModal(${JSON.stringify(r).replace(/'/g, '&#39;')})'>Edit</button> <button class="btn sm plain" onclick="recipientLoc(${r.id})">Location link</button> <button class="btn sm plain" onclick="delRecipient(${r.id})">Remove</button></td></tr>`).join('')}</tbody></table></div></div>
+  <p class="tiny muted">Not sure of a place’s exact location? Send it the location link: they open it at the place and tap one button, and the map pin updates here.</p>`;
 }
 function recipientModal(r, after) {
   r = r || {};
@@ -155,12 +158,13 @@ function recipientModal(r, after) {
 async function delRecipient(id) { if (await confirmBox('Remove this recipient?', 'Past orders keep their details.', 'Remove')) { await act(() => api('DELETE', '/api/dist/recipients/' + id), 'Removed'); route(); } }
 function productsView(d) {
   return `<div class="d-head"><div><h1>Products</h1><div class="muted">Used to fill orders quickly; cold-chain products switch on cold-box handling</div></div></div>
-  <div class="panel"><div class="scroll-x"><table class="tbl"><thead><tr><th>Product</th><th>Pack</th><th>MRP (₹)</th><th>Cold chain</th><th></th></tr></thead><tbody>
-  ${d.products.map(p => `<tr><td><b>${esc(p.name)}</b></td><td class="small">${esc(p.pack)}</td><td><input class="in" style="width:100px" id="pm${p.id}" value="${p.mrp}" inputmode="numeric" aria-label="MRP"></td><td><input type="checkbox" id="pc${p.id}" ${p.cold_chain ? 'checked' : ''} aria-label="Cold chain"></td>
+  <div class="panel"><div class="scroll-x"><table class="tbl"><thead><tr><th>Product</th><th>Pack</th><th>MRP (₹)</th><th>Your rate to shops (₹)</th><th>Stock</th><th>Cold chain</th><th></th></tr></thead><tbody>
+  ${d.products.map(p => `<tr><td><b>${esc(p.name)}</b>${p.stock <= 0 && !isPharmacy() ? ' <span class="pill red">Out of stock</span>' : ''}</td><td class="small">${esc(p.pack)}</td><td><input class="in" style="width:100px" id="pm${p.id}" value="${p.mrp}" inputmode="numeric" aria-label="MRP"></td>
+    <td><input class="in" style="width:100px" id="pr${p.id}" value="${p.rate || ''}" inputmode="decimal" aria-label="Rate to shops" placeholder="${p.mrp}"></td><td><input class="in" style="width:90px" id="ps${p.id}" value="${p.stock || 0}" inputmode="numeric" aria-label="Stock"></td><td><input type="checkbox" id="pc${p.id}" ${p.cold_chain ? 'checked' : ''} aria-label="Cold chain"></td>
     <td><button class="btn sm ghost" onclick="saveProduct(${p.id},'${esc(p.name)}','${esc(p.pack)}')">Save</button></td></tr>`).join('')}</tbody></table></div></div>
   <div class="panel mt"><div class="ph">Add a product</div><form class="pb row gap wrap" onsubmit="event.preventDefault();addProduct()"><input class="in grow" id="npn" placeholder="Name" aria-label="Name"><input class="in grow" id="npp" placeholder="Pack, e.g. Box of 10 x 10" aria-label="Pack"><input class="in" style="width:110px" id="npm" placeholder="MRP" inputmode="numeric" aria-label="MRP"><label class="row gap small"><input type="checkbox" id="npc"> Cold chain</label><button class="btn">Add</button></form></div>`;
 }
-async function saveProduct(id, name, pack) { await act(() => api('POST', '/api/dist/products', { id, name, pack, mrp: parseFloat($('#pm' + id).value) || 0, cold_chain: $('#pc' + id).checked }), 'Saved'); }
+async function saveProduct(id, name, pack) { await act(() => api('POST', '/api/dist/products', { id, name, pack, mrp: parseFloat($('#pm' + id).value) || 0, rate: parseFloat($('#pr' + id).value) || 0, stock: parseInt($('#ps' + id).value) || 0, cold_chain: $('#pc' + id).checked }), 'Saved'); }
 async function addProduct() { if (await act(() => api('POST', '/api/dist/products', { name: $('#npn').value, pack: $('#npp').value, mrp: parseFloat($('#npm').value) || 0, cold_chain: $('#npc').checked }), 'Added')) route(); }
 function distStatementView(d) {
   const s = d.statement, p = s.pending;
@@ -178,6 +182,7 @@ function distStatementView(d) {
 /* ---------------------------------------------------------------- partner pharmacy: patient medicine orders */
 async function pharmacyOrders() {
   const d = await api('GET', '/api/dist/meds').catch(() => null);
+  if (!S.shopHours) S.shopHours = await api('GET', '/api/dist/shop-hours').catch(() => null);
   if (!d || !$('#dst')) return;
   S.pmo = d;
   const waiting = d.orders.filter(o => o.status === 'RX_REVIEW'), quoted = d.orders.filter(o => o.status === 'QUOTED');
@@ -186,10 +191,10 @@ async function pharmacyOrders() {
   const row = o => `<tr class="${o.status === 'RX_REVIEW' ? 'hl-row' : ''}"><td><b>${esc(o.code)}</b><div class="tiny muted">${fmtDT(o.created)}</div></td><td>${esc(o.patient_name)}<div class="tiny muted">${esc(o.sector || '')}</div></td>
     <td class="small" style="max-width:300px">${o.items.length ? esc(o.items.map(i => i.name + ' × ' + i.qty).join(', ')) : esc(o.request || '')}${o.rx_urls.length ? `<div>${o.rx_urls.map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener">Prescription ${i + 1}</a>`).join(' · ')}</div>` : o.rx_sample ? '<div class="tiny muted">Sample prescription (demo)</div>' : ''}</td>
     <td class="nowrap">${o.total ? rupee(o.total) : '—'}${o.pay_method ? `<div class="tiny muted">${o.pay_method === 'cod' ? 'Cash on delivery' : 'Paid online'}</div>` : ''}</td>
-    <td>${moPill(o.status)}${o.delivery ? `<div class="tiny muted">${esc(o.delivery.code)}${o.rider ? ' · ' + esc(o.rider.name) : ''}</div>` : ''}</td>
+    <td>${moPill(o.status)}${o.status === 'RX_REVIEW' && o.expires_at ? `<div class="tiny muted">Reply by ${fmtTime(o.expires_at)}</div>` : ''}${o.delivery ? `<div class="tiny muted">${esc(o.delivery.code)}${o.rider ? ' · ' + esc(o.rider.name) : ''}</div>` : ''}</td>
     <td class="nowrap">${['RX_REVIEW', 'QUOTED'].includes(o.status) ? `<button class="btn sm" onclick="quoteModal(${o.id})">${o.status === 'QUOTED' ? 'Edit quote' : 'Send quote'}</button>` : ''}${o.track_url ? ` <a class="btn sm plain" href="${esc(o.track_url)}" target="_blank" rel="noopener">Track</a>` : ''}</td></tr>`;
   const table = (rows, empty) => `<div class="scroll-x"><table class="tbl"><thead><tr><th>Order</th><th>Patient</th><th>Prescription / items</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody>${rows.map(row).join('') || `<tr><td colspan="6" class="muted">${empty}</td></tr>`}</tbody></table></div>`;
-  $('#dst').innerHTML = `<div class="d-head"><div><h1>Patient orders</h1><div class="muted">Read the prescription, send a priced quote. When the patient approves, pack it; a rider collects it from you and delivers with OTP.</div></div></div>
+  $('#dst').innerHTML = `<div class="d-head"><div><h1>Patient orders</h1><div class="muted">Read the prescription, send a priced quote. When the patient approves, pack it; a rider collects it from you and delivers with OTP.</div></div>${shopBar()}</div>
     ${d.retail ? '' : '<div class="note">This account is not set up to receive patient orders. Ask operations to mark it as a partner pharmacy.</div>'}
     <div class="kpis"><div class="kpi warn"><div class="l">Need a quote</div><div class="v">${waiting.length}</div></div><div class="kpi"><div class="l">Waiting for patient</div><div class="v">${quoted.length}</div></div>
       <div class="kpi"><div class="l">Pack and hand over</div><div class="v">${packing.length}</div></div><div class="kpi good"><div class="l">Delivered</div><div class="v">${done.filter(o => o.status === 'DELIVERED').length}</div></div></div>
@@ -199,6 +204,7 @@ async function pharmacyOrders() {
 }
 function quoteModal(id) {
   const o = S.pmo.orders.find(x => x.id === id), prods = S.pmo.products || [];
+  S.qfee = o.fee_est ? o.fee_est.fee : null; S.qkm = o.fee_est ? o.fee_est.km : null;
   const items = o.items.length ? o.items : [{ name: '', pack: '', qty: 1, price: '' }];
   const line = (i, k) => `<div class="qrow" data-k="${k}"><input class="in" list="qprods" placeholder="Medicine" value="${esc(i.orig ? i.orig.name : i.name)}" aria-label="Medicine">
     <input class="in" placeholder="Pack" value="${esc(i.pack || '')}" aria-label="Pack"><input class="in" type="number" min="1" value="${i.qty}" aria-label="Quantity">
@@ -212,9 +218,10 @@ function quoteModal(id) {
     <datalist id="qprods">${prods.map(p => `<option value="${esc(p.name)}">`).join('')}</datalist>
     <div class="sec">Medicines</div><div id="qlines">${items.map(line).join('')}</div>
     <button class="btn sm ghost" id="qadd">+ Add medicine</button>
-    <div class="row gap mt"><div class="grow"><label class="f" for="qdisc">Discount ₹</label><input class="in" id="qdisc" type="number" min="0" value="${o.discount || 0}"></div>
+    <div class="row gap mt"><div class="grow"><label class="f" for="qdisc">Discount ₹${S.pmo.discount_pct ? ` <button type="button" class="btn sm plain" onclick="shopDiscount()">Apply your ${S.pmo.discount_pct}%</button>` : ''}</label><input class="in" id="qdisc" type="number" min="0" value="${o.discount || 0}"></div>
       <div class="grow"><label class="f" for="qnote">Note to the patient</label><input class="in" id="qnote" value="${esc(o.pharmacist_note || '')}" placeholder="e.g. Generics offered below can save you money"></div></div>
     <div class="sumbar mt" id="qsum"></div>
+    <div class="row gap mt"><button class="btn sm ghost" onclick="medChat(${o.id})">Chat with the patient</button><label class="btn sm ghost">Send a photo of the bill or list<input type="file" accept="image/*,.pdf" class="hide" onchange="medPhoto(${o.id}, this)"></label></div>
     <div class="row mt"><button class="btn ghost red-t" id="qrej">Decline order</button><button class="btn" id="qgo">Send quote</button></div>`, { wide: true });
   $('#qadd').onclick = () => { $('#qlines').insertAdjacentHTML('beforeend', line({ name: '', pack: '', qty: 1, price: '' }, Date.now())); quoteTotal(); };
   $('#qlines').addEventListener('input', quoteTotal); $('#qdisc').addEventListener('input', quoteTotal);
@@ -232,8 +239,12 @@ function quoteModal(id) {
     if (r && await act(() => api('POST', `/api/dist/meds/${id}/reject`, { reason: r }), 'Declined')) pharmacyOrders();
   };
 }
+function shopDiscount() {
+  const sub = $$('#qlines .qrow').reduce((t, r) => { const f = $$('input', r); return t + (parseFloat(f[2].value) || 0) * (parseFloat(f[3].value) || 0); }, 0);
+  $('#qdisc').value = Math.round(sub * S.pmo.discount_pct / 100); quoteTotal();
+}
 function quoteTotal() {
   const sub = $$('#qlines .qrow').reduce((t, r) => { const f = $$('input', r); return t + (parseFloat(f[2].value) || 0) * (parseFloat(f[3].value) || 0); }, 0);
-  const disc = Math.min(sub, parseFloat($('#qdisc').value) || 0), fee = sub - disc >= S.pmo.free_above ? 0 : S.pmo.fee;
-  $('#qsum').innerHTML = `<span>Medicines ${rupee(sub)}${disc ? ' − ' + rupee(disc) : ''} + delivery ${fee ? rupee(fee) : 'free'}</span><b>${rupee(sub - disc + fee)}</b>`;
+  const disc = Math.min(sub, parseFloat($('#qdisc').value) || 0), fee = S.pmo.free_above && sub - disc >= S.pmo.free_above ? 0 : (S.qfee != null ? S.qfee : S.pmo.fee);
+  $('#qsum').innerHTML = `<span>Medicines ${rupee(sub)}${disc ? ' − ' + rupee(disc) : ''} + delivery ${fee ? rupee(fee) + (S.qkm ? ` (${S.qkm} km, set by ${esc(BRAND().name)})` : '') : 'free'}</span><b>${rupee(sub - disc + fee)}</b>`;
 }

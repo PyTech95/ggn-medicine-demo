@@ -26,7 +26,7 @@ router = APIRouter()
 OPEN = ("RX_REVIEW", "QUOTED")
 LABEL = {"RX_REVIEW": "Pharmacist checking", "QUOTED": "Quote ready", "CONFIRMED": "Packing", "REJECTED": "Declined",
          "CANCELLED": "Cancelled", "OUT_FOR_DELIVERY": "Out for delivery", "DELIVERED": "Delivered",
-         "FAILED": "Delivery attempt failed", "RETURNED": "Returned to pharmacy"}
+         "FAILED": "Delivery attempt failed", "RETURNED": "Returned to pharmacy", "EXPIRED": "No reply from the shop"}
 
 
 def _next_code():
@@ -40,7 +40,15 @@ def view(mo, role="patient"):
     mo["rx_urls"] = [file_url(n) for n in jl(mo.get("rx")) if n and n != "sample-rx"]
     mo["rx_sample"] = "sample-rx" in jl(mo.get("rx"))
     mo["label"] = LABEL.get(mo["status"], mo["status"])
-    d = q("SELECT id, name, sector, phone, drug_licence FROM distributors WHERE id=?", (mo.get("dist_id"),), one=True)
+    d = q("SELECT * FROM distributors WHERE id=?", (mo.get("dist_id"),), one=True)
+    if d:
+        from .v5 import hours_text, med_fee, shop_rating
+        if mo["status"] in ("RX_REVIEW", "QUOTED") and mo.get("lat"):
+            mo["fee_est"] = med_fee(d, mo["lat"], mo["lng"])
+        rating, n = shop_rating(d["id"])
+        d = {"id": d["id"], "name": d["name"], "sector": d["sector"], "phone": d["phone"],
+             "drug_licence": d["drug_licence"], "discount_pct": d.get("discount_pct") or 0, "rating": rating,
+             "ratings": n, "hours": hours_text(d)}
     mo["pharmacy"] = d
     if mo.get("booking_id"):
         b = get_b(mo["booking_id"])
@@ -61,7 +69,8 @@ def view(mo, role="patient"):
 
 
 def _nearest_pharmacy(lat, lng):
-    ph = q("SELECT * FROM distributors WHERE retail=1 AND active=1")
+    from .v5 import open_shops
+    ph = open_shops()
     if not ph:
         return None
     return min(ph, key=lambda d: geo.hav(lat, lng, d["lat"], d["lng"]))
@@ -87,7 +96,9 @@ def my_orders(u=Depends(auth)):
     rows = q("SELECT * FROM med_orders WHERE user_id=? ORDER BY id DESC LIMIT 40", (u["id"],))
     return {"orders": [view(r) for r in rows],
             "pharmacies": q("SELECT id, name, sector FROM distributors WHERE retail=1 AND active=1"),
-            "fee": setting("med_delivery_fee"), "free_above": setting("med_free_above")}
+            "fee": setting("med_fee_min"), "free_above": setting("med_free_above"),
+            "max_shops": int(setting("med_max_shops") or 5), "reply_min": int(setting("med_reply_min") or 30),
+            "fee_base": setting("med_fee_base"), "fee_per_km": setting("med_fee_per_km")}
 
 
 @router.get("/api/patient/meds/{oid}")
@@ -98,6 +109,7 @@ def my_order(oid: int, u=Depends(auth)):
 
 @router.post("/api/patient/meds")
 async def new_order(request: str = Form(""), member_id: int = Form(0), address_id: int = Form(0),
+                    dist_id: int = Form(0), dist_ids: str = Form(""), auto_next: int = Form(0),
                     files: list[UploadFile] = File(default=[]), u=Depends(auth)):
     need(u, "patient")
     request = request.strip()[:600]
@@ -114,9 +126,20 @@ async def new_order(request: str = Form(""), member_id: int = Form(0), address_i
     sv = check_serviceable(a["lat"], a["lng"])
     if not sv["ok"]:
         raise HTTPException(400, sv["message"])
-    ph = _nearest_pharmacy(a["lat"], a["lng"])
-    if not ph:
+    from .v5 import open_shops
+    wanted = [int(i) for i in (dist_ids or "").split(",") if i.strip().isdigit()] or ([dist_id] if dist_id else [])
+    wanted = list(dict.fromkeys(wanted))[:int(setting("med_max_shops") or 5)]
+    if wanted:
+        openmap = {d["id"]: d for d in open_shops()}
+        shops = [openmap[i] for i in wanted if i in openmap]
+        if not shops:
+            raise HTTPException(400, "These shops are not taking orders right now. Please choose another.")
+    else:
+        ph = _nearest_pharmacy(a["lat"], a["lng"])
+        shops = [ph] if ph else []
+    if not shops:
         raise HTTPException(400, "No partner pharmacy is taking orders right now. Please try again later.")
+    ph = shops[0]
     names = []
     for f in files:
         data = await f.read()
@@ -127,20 +150,32 @@ async def new_order(request: str = Form(""), member_id: int = Form(0), address_i
             raise HTTPException(400, "Upload photos or PDFs of the prescription")
         names.append(_save_rx(data, ext))
     addr = ", ".join(p for p in (a["house"], a["floor"], a["landmark"], a["sector"]) if p)
-    oid = x("INSERT INTO med_orders(code,user_id,member_id,patient_name,address_id,addr,sector,lat,lng,zone_id,phone,"
-            "dist_id,rx,request,status,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (_next_code(), u["id"], m["id"] if m else None, m["name"] if m else u["name"], a["id"], addr, a["sector"],
-             a["lat"], a["lng"], sv.get("zone_id"), u["phone"], ph["id"], json.dumps(names), request, "RX_REVIEW",
-             now(), now()))
-    mo = q("SELECT * FROM med_orders WHERE id=?", (oid,), one=True)
-    notify_role("distributor", "New medicine order", f"{mo['code']} · {mo['patient_name']} · {mo['sector']}: "
-                                                     f"check the prescription and send a quote", "#/dist/meds",
-                dist_id=ph["id"], email=True)
+    gid = None
+    expires = now() + (setting("med_reply_min") or 30) * 60
+    for shop in shops:
+        oid = x("INSERT INTO med_orders(code,user_id,member_id,patient_name,address_id,addr,sector,lat,lng,zone_id,"
+                "phone,dist_id,rx,request,status,created,updated,group_id,auto_next,expires_at) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (_next_code(), u["id"], m["id"] if m else None, m["name"] if m else u["name"], a["id"], addr,
+                 a["sector"], a["lat"], a["lng"], sv.get("zone_id"), u["phone"], shop["id"], json.dumps(names), request,
+                 "RX_REVIEW", now(), now(), gid, int(bool(auto_next)), expires))
+        gid = gid or oid
+        x("UPDATE med_orders SET group_id=? WHERE id=?", (gid, oid))
+        mo_ = q("SELECT * FROM med_orders WHERE id=?", (oid,), one=True)
+        notify_role("distributor", "New medicine order", f"{mo_['code']} · {mo_['patient_name']} · {mo_['sector']}: "
+                                                         f"check the prescription and send a quote"
+                                                         + (f" (also asked {len(shops) - 1} other shop(s))"
+                                                            if len(shops) > 1 else ""), "#/dist/meds",
+                    dist_id=shop["id"], email=True)
+    mo = q("SELECT * FROM med_orders WHERE id=?", (gid,), one=True)
+    if len(shops) > 1:
+        ph = {"name": f"{len(shops)} shops"}
     to = user_email(u["id"])
     if to:
         mailer.send(to, f"Medicine order received · {mo['code']}", "We have your medicine order",
-                    mailer.para(f"{mailer.esc(ph['name'])} is checking your prescription and will send a priced "
-                                f"quote shortly. Nothing is charged until you approve it.")
+                    mailer.para(f"{mailer.esc(ph['name'])} {'are' if len(shops) > 1 else 'is'} checking your "
+                                f"prescription and will send a priced quote shortly. Nothing is charged until you "
+                                f"approve one.")
                     + mailer.rows([("Order", mo["code"]), ("For", mailer.esc(mo["patient_name"])),
                                    ("Deliver to", mailer.esc(addr))])
                     + mailer.button("Open order", mailer.app_link("#/p/meds")), "med_order")
@@ -154,6 +189,11 @@ def cancel_order(oid: int, u=Depends(auth)):
     if mo["status"] not in OPEN:
         raise HTTPException(400, "This order can no longer be cancelled here. Please contact support.")
     update("med_orders", oid, status="CANCELLED", updated=now())
+    if mo.get("wallet_used"):
+        from .health import wallet_add
+        wallet_add(u["id"], mo["wallet_used"], "refund", f"Returned from cancelled {mo['code']}", mo["code"])
+    if mo.get("sub_active"):
+        update("med_orders", oid, sub_active=0, sub_next="")
     notify_role("distributor", "Medicine order cancelled", f"{mo['code']} was cancelled by the patient", "#/dist/meds",
                 dist_id=mo["dist_id"])
     return view(q("SELECT * FROM med_orders WHERE id=?", (oid,), one=True))
@@ -169,6 +209,16 @@ async def approve(oid: int, req: Request, u=Depends(auth)):
     if mo["status"] != "QUOTED":
         raise HTTPException(400, "There is no quote waiting for approval")
     method = b.get("pay_method")
+    if b.get("use_wallet") and not mo.get("wallet_used") and setting("wallet_on_meds"):
+        from .health import wallet_add
+        from .v5 import excluded_med, wallet_usable
+        items = jl(mo["items"])
+        eligible = int(sum(i["qty"] * i["price"] for i in items if not excluded_med(i["name"])) - (mo["discount"] or 0))
+        w = wallet_usable(u["id"], eligible, mo["total"])
+        if w:
+            wallet_add(u["id"], -w, "used", f"Used on {mo['code']}", mo["code"])
+            update("med_orders", oid, wallet_used=w, total=mo["total"] - w)
+            mo = _own(u, oid)
     if method == "cod":
         update("med_orders", oid, pay_method="cod", pay_status="cod", approved_at=now(), updated=now())
         return _confirm(q("SELECT * FROM med_orders WHERE id=?", (oid,), one=True))
@@ -214,6 +264,8 @@ def _confirm(mo):
     event(bid, "patient", f"Medicine order {mo['code']} approved: {len(items)} item(s), "
                           f"{'COD ' + rupee(cod) if cod else 'paid online'}")
     update("med_orders", mo["id"], status="CONFIRMED", booking_id=bid, updated=now())
+    from .v5 import close_siblings
+    close_siblings(mo)
     b = get_b(bid)
     notify_role("distributor", "Patient approved the quote", f"{mo['code']}: pack the order; a rider is on the way "
                                                              f"({b['code']})", "#/dist/meds", dist_id=d["id"],
@@ -256,6 +308,12 @@ def med_progress(b, what):
         if mo["pay_method"] == "cod":
             kw["pay_status"] = "paid"
     update("med_orders", mo["id"], **kw)
+    if what == "delivered":
+        try:
+            from .v5 import first_order_done
+            first_order_done(mo["user_id"], mo["code"], "medicine order")
+        except Exception as e:
+            print("referral reward error:", repr(e))
     title, text = {
         "out": ("Medicines out for delivery", f"{mo['code']} has left the pharmacy. Keep OTP {b['pod_otp']} ready."),
         "delivered": ("Medicines delivered", f"{mo['code']} was delivered. Thank you for ordering with "
@@ -360,7 +418,8 @@ def pharmacy_orders(ud=Depends(_pharmacy)):
     prods = q("SELECT name, pack, mrp, cold_chain FROM products WHERE dist_id IN (?, (SELECT MIN(id) FROM "
               "distributors)) AND active=1 ORDER BY name", (d["id"],))
     return {"retail": bool(d["retail"]), "orders": [view(r, "pharmacy") for r in rows], "products": prods,
-            "fee": setting("med_delivery_fee"), "free_above": setting("med_free_above")}
+            "fee": setting("med_delivery_fee"), "free_above": setting("med_free_above"),
+            "discount_pct": d.get("discount_pct") or 0}
 
 
 def _mine(d, oid):
@@ -402,12 +461,20 @@ async def send_quote(oid: int, req: Request, ud=Depends(_pharmacy)):
         raise HTTPException(400, "Add at least one medicine with quantity and price")
     sub = int(round(sum(i["qty"] * i["price"] for i in items)))
     disc = max(0, min(sub, int(b.get("discount") or 0)))
-    fee = 0 if sub - disc >= setting("med_free_above") else int(setting("med_delivery_fee"))
+    from .v5 import med_fee
+    fe = med_fee(d, mo["lat"], mo["lng"])
+    free_above = setting("med_free_above") or 0
+    fee = 0 if free_above and sub - disc >= free_above else fe["fee"]
     total = sub - disc + fee
-    update("med_orders", oid, items=json.dumps(items), subtotal=sub, discount=disc, delivery_fee=fee, total=total,
+    update("med_orders", oid, km=fe["km"], items=json.dumps(items), subtotal=sub, discount=disc, delivery_fee=fee,
+           total=total,
            pharmacist_note=(b.get("note") or "").strip()[:300], cold_chain=int(any(i["cold"] for i in items)),
            status="QUOTED", quoted_at=now(), updated=now())
     audit(u, "med_quote", f"{mo['code']} {rupee(total)}")
+    if "[auto]" in (mo.get("request") or ""):
+        from .v5 import auto_approve_if_monthly
+        auto_approve_if_monthly(oid)
+        return {"ok": True, "auto": True}
     text = f"{mo['code']}: {rupee(total)} for {len(items)} item(s). Approve to get it delivered."
     notify(mo["user_id"], "Medicine quote ready", text, "#/p/meds", sms_phone=mo["phone"], kind="med_quote")
     to = user_email(mo["user_id"])
@@ -440,7 +507,8 @@ async def reject(oid: int, req: Request, ud=Depends(_pharmacy)):
     if not reason:
         raise HTTPException(400, "Tell the patient why the order cannot be filled")
     update("med_orders", oid, status="REJECTED", reject_reason=reason, updated=now())
-    notify(mo["user_id"], "Medicine order declined", f"{mo['code']}: {reason}", "#/p/meds", email=True)
+    from .v5 import next_shop
+    next_shop(q("SELECT * FROM med_orders WHERE id=?", (oid,), one=True), f"{d['name']}: {reason}")
     return view(q("SELECT * FROM med_orders WHERE id=?", (oid,), one=True), "pharmacy")
 
 

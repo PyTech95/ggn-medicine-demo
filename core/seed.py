@@ -199,6 +199,7 @@ def seed(force=False):
         ensure_admin()
         if C.DEMO_MODE:
             seed_v4()
+            seed_v5()
         return
     rng = random.Random(42)
     t = now()
@@ -296,6 +297,7 @@ def seed(force=False):
     _today(rng, did)
     _extras(t, did + 1)
     seed_v4()
+    seed_v5()
 
 
 def _area_name(la, ln):
@@ -860,3 +862,136 @@ def seed_v4():
            json.dumps(["sample-rx"]), "Monthly diabetes and BP medicines", json.dumps(items), sub, 40, sub + 40,
            "DELIVERED", "online", "paid", dl - 3 * 3600, dl - 2 * 3600, dl - 1.5 * 3600, dl, dl, 30,
            (today_ist() + timedelta(days=1)).isoformat()))
+
+
+SHOPS = [  # fictional neighbourhood pharmacies: name, area, discount %
+    ("Sehat Medicos", "Sector 45", 12), ("Apna Chemist", "Sector 46", 8), ("Care Plus Pharmacy", "Sector 47", 15),
+    ("Jeevan Medical Store", "Sector 49", 10), ("Wellness Chemists", "Sector 50", 18), ("Raj Medicos", "Sector 56", 5),
+    ("Sanjeevani Pharmacy", "Sector 57", 20), ("Healthline Chemist", "DLF Phase 1", 10), ("Shree Ram Medicos", "DLF Phase 2", 7),
+    ("Kumar Medical Hall", "DLF Phase 4", 12), ("MedPoint", "Sushant Lok 1", 15), ("Gupta Pharmacy", "Sector 31", 10),
+    ("Arogya Medicos", "Sector 40", 25), ("Lifeline Chemist", "Sector 43", 9), ("New Delhi Medical Store", "Old Gurugram", 6),
+    ("Palam Pharmacy", "Palam Vihar", 10), ("Sohna Road Medicos", "Badshahpur", 12), ("Golf Course Chemist", "Golf Course Road", 8),
+    ("Cyber Hub Pharmacy", "Cyber City", 5), ("Ardee Medicos", "Ardee City", 14)]
+DISTS_V5 = [("Haryana Pharma Wholesale", "Udyog Vihar", 0.66), ("Aravali Medicine Traders", "Sector 38", 0.70)]
+STAFF_V5 = [("Pooja Malhotra", "9810000401", "Operations executive", "Operations", 32000, "2025-04-01"),
+            ("Rahul Yadav", "9810000402", "Dispatch coordinator", "Operations", 22000, "2025-09-15"),
+            ("Meena Joshi", "9810000403", "Accounts assistant", "Finance", 18000, "2026-02-01"),
+            ("Imran Khan", "9810000404", "Customer support", "Support", 16500, "2026-06-10")]
+
+
+def seed_v5():
+    """Demo data for v5: lab chains and featured labs, a clinic login, twenty nearby medicine shops with discounts,
+    two more distributors with trade rates and stock, ratings, plans (one ending soon), a bulk order and staff."""
+    from .db import set_setting, setting, setting_raw
+    if setting_raw("seed_v5") == "1":
+        return
+    set_setting("seed_v5", "1")
+    rng = random.Random(505)
+    t = now()
+    area = {a[0]: (a[1], a[2]) for a in AREAS}
+
+    def zone_of(la, ln):
+        z = q("SELECT id FROM zones WHERE q=? AND r=?", geo.point_to_hex(la, ln), one=True)
+        return z["id"] if z else None
+
+    # labs: the first is the main lab and featured; two fictional chains with their own labs and tests
+    labs = q("SELECT * FROM labs ORDER BY id")
+    if labs:
+        x("UPDATE labs SET featured=1, main=1 WHERE id=?", (labs[0]["id"],))
+    chains = [("Medicor Labs · Sector 14", "Sector 17", "Medicor"), ("Medicor Labs · Golf Course Road", "Golf Course Road",
+              "Medicor"), ("Trucare Path Lab · Sohna Road", "Sector 47", "Trucare")]
+    for name, ar, chain in chains:
+        if q("SELECT id FROM labs WHERE name=?", (name,), one=True):
+            continue
+        la, ln = area[ar]
+        lid = x("INSERT INTO labs(name,sector,address,lat,lng,phone,commission_pct,accreditation,active,chain,"
+                "valid_until) VALUES(?,?,?,?,?,?,?,?,1,?,?)", (name, ar, f"Main road, {ar}, Gurugram", la + 0.002,
+                                                               ln + 0.002, "9810000" + str(500 + len(name)), 14, "NABL",
+                                                               chain, t + 40 * 86400))
+        bump = rng.choice([0.9, 0.95, 1.05, 1.1])
+        for tn, p, f, sla, cat, tubes in TEST_MENU:
+            x("INSERT INTO tests(lab_id,name,price,fasting,sla_min,category,tubes) VALUES(?,?,?,?,?,?,?)",
+              (lid, tn, int(round(p * bump / 10) * 10), f, sla, cat, tubes))
+        for pn, price, mrp, f, inc, tubes in PACKAGES:
+            x("INSERT INTO tests(lab_id,name,price,fasting,sla_min,category,is_package,includes,mrp,tubes) "
+              "VALUES(?,?,?,?,360,'Package',1,?,?,?)", (lid, pn, int(round(price * bump / 10) * 10 - 1), f, inc, mrp, tubes))
+    # lab ratings on finished home visits
+    for b in q("SELECT id FROM bookings WHERE type='home' AND status='REPORT_READY' ORDER BY id DESC LIMIT 60"):
+        x("UPDATE bookings SET lab_rating=? WHERE id=?", (rng.choice([3, 4, 4, 5, 5, 5]), b["id"]))
+    # clinics: Clinic B belongs to the Medicor chain; the others send to any lab, with a default
+    clinics = q("SELECT * FROM clinics ORDER BY id")
+    medicor = q("SELECT id FROM labs WHERE chain='Medicor' ORDER BY id LIMIT 1", one=True)
+    for i, c in enumerate(clinics):
+        if i == 0 and medicor:
+            x("UPDATE clinics SET chain='Medicor', default_lab_id=?, doctor='Dr. Neeraj Arora (demo)' WHERE id=?",
+              (medicor["id"], c["id"]))
+        elif labs:
+            x("UPDATE clinics SET default_lab_id=? WHERE id=?", (labs[i % len(labs)]["id"], c["id"]))
+    if clinics and not q("SELECT id FROM users WHERE phone='9810000301'", one=True):
+        x("INSERT INTO users(role,name,phone,clinic_id,title,created) VALUES('clinic',?,?,?,?,?)",
+          (f"{clinics[1]['name']} · Desk", "9810000301", clinics[1]["id"], "Clinic", t))
+    # medicine shops
+    for name, ar, disc in SHOPS:
+        if q("SELECT id FROM distributors WHERE name=?", (name,), one=True):
+            continue
+        la, ln = area[ar]
+        la, ln = la + rng.uniform(-0.004, 0.004), ln + rng.uniform(-0.004, 0.004)
+        did = x("INSERT INTO distributors(name,address,sector,lat,lng,phone,active,retail,drug_licence,discount_pct,"
+                "featured,valid_until) VALUES(?,?,?,?,?,?,1,1,?,?,?,?)",
+                (name, f"Shop {rng.randint(2, 60)}, {ar} market, Gurugram", ar, la, ln,
+                 f"98{rng.randint(10000000, 99999999)}", f"HR-GGN-{rng.randint(1000, 9999)}", disc,
+                 1 if name in ("Sanjeevani Pharmacy", "Wellness Chemists") else 0, t + rng.randint(5, 60) * 86400))
+    x("UPDATE distributors SET discount_pct=10, featured=1 WHERE retail=1 AND name='Swansetu Partner Pharmacy'")
+    # distributors with trade rates and stock
+    base = q("SELECT * FROM products ORDER BY id")
+    main = q("SELECT * FROM distributors WHERE retail=0 ORDER BY id LIMIT 1", one=True)
+    if main:
+        for p in base:
+            if p["dist_id"] == main["id"]:
+                x("UPDATE products SET rate=?, stock=? WHERE id=?", (round((p["mrp"] or 100) * 0.68, 2),
+                                                                     rng.randint(20, 400), p["id"]))
+    for name, ar, ratio in DISTS_V5:
+        if q("SELECT id FROM distributors WHERE name=?", (name,), one=True):
+            continue
+        la, ln = area[ar]
+        did = x("INSERT INTO distributors(name,address,sector,lat,lng,phone,active,retail,gst,valid_until) "
+                "VALUES(?,?,?,?,?,?,1,0,?,?)", (name, f"Warehouse, {ar}, Gurugram", ar, la, ln,
+                                                f"98{rng.randint(10000000, 99999999)}", f"06AAB{rng.randint(1000, 9999)}Z",
+                                                t + 25 * 86400))
+        for p in base[:12]:
+            x("INSERT INTO products(dist_id,name,pack,cold_chain,mrp,rate,stock,active) VALUES(?,?,?,?,?,?,?,1)",
+              (did, p["name"], p["pack"], p["cold_chain"], p["mrp"], round((p["mrp"] or 100) * ratio, 2),
+               rng.randint(0, 300)))
+    # shop ratings on delivered medicine orders
+    for mo in q("SELECT id FROM med_orders WHERE status='DELIVERED'"):
+        x("UPDATE med_orders SET rating=?, rider_rating=? WHERE id=?", (rng.choice([4, 4, 5, 5]), rng.choice([4, 5]),
+                                                                         mo["id"]))
+    # plans: the partner pharmacy ends tomorrow (shows the reminder); history for the main distributor
+    x("UPDATE distributors SET valid_until=? WHERE retail=1 AND name='Swansetu Partner Pharmacy'", (t + 20 * 86400,))
+    x("UPDATE distributors SET valid_until=? WHERE retail=1 AND name='Raj Medicos'", (t + 1.2 * 86400,))
+    if main:
+        x("UPDATE distributors SET valid_until=? WHERE id=?", (t + 52 * 86400, main["id"]))
+        x("INSERT INTO partner_subs(kind,ref_id,months,amount,start,end,method,status,note,created) "
+          "VALUES('distributor',?,2,?,?,?,'upi','paid','Demo payment',?)",
+          (main["id"], 2 * int(setting("sub_distributor")), t - 8 * 86400, t + 52 * 86400, t - 8 * 86400))
+    # a bulk order from the partner pharmacy to the main distributor
+    shop = q("SELECT * FROM distributors WHERE retail=1 AND name='Swansetu Partner Pharmacy'", one=True)
+    if shop and main and not q("SELECT id FROM b2b_orders", one=True):
+        ps = [p for p in base if p["dist_id"] == main["id"]][:3]
+        items = [{"product_id": p["id"], "name": p["name"], "pack": p["pack"], "qty": rng.choice([10, 20, 50]),
+                  "rate": round((p["mrp"] or 100) * 0.68, 2), "cold": p["cold_chain"]} for p in ps]
+        x("INSERT INTO b2b_orders(code,shop_id,dist_id,items,total,status,note,pay_method,created,updated) "
+          "VALUES(?,?,?,?,?,?,?,?,?,?)", ("PO-30001", shop["id"], main["id"], json.dumps(items),
+                                           int(sum(i["qty"] * i["rate"] for i in items)), "REQUESTED",
+                                           "Need by evening", "cod", t - 1800, t - 1800))
+    # staff
+    for name, phone, desig, dept, sal, joined in STAFF_V5:
+        if q("SELECT id FROM staff WHERE phone=?", (phone,), one=True):
+            continue
+        x("INSERT INTO staff(name,phone,designation,dept,joined,salary,basic_pct,pf,esi,insurance,leaves_year,active,"
+          "created) VALUES(?,?,?,?,?,?,50,1,?,?,18,1,?)", (name, phone, desig, dept, joined, sal, 1 if sal <= 21000 else 0,
+                                                           "Group health cover ₹3 lakh" if sal > 21000 else "", t))
+    pooja = q("SELECT id FROM staff WHERE phone='9810000401'", one=True)
+    if pooja:
+        x("INSERT INTO staff_leaves(staff_id,start,end,days,kind,note,status,created) VALUES(?,?,?,?,?,?,?,?)",
+          (pooja["id"], "2026-11-12", "2026-11-13", 2, "casual", "Family function", "approved", t))

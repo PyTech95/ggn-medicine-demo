@@ -16,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from core import config as C
 from core.dispatch import tick
 from core.seed import seed
-from core import r_admin, r_dist, r_health, r_lab, r_meds, r_patient, r_public, r_rider, r_support, site
+from core import r_admin, r_dist, r_health, r_lab, r_meds, r_patient, r_public, r_rider, r_support, site, v5
 
 
 async def sim_loop():
@@ -31,6 +31,7 @@ async def sim_loop():
 @asynccontextmanager
 async def lifespan(_app):
     seed()
+    v5.migrate()
     task = asyncio.create_task(sim_loop())
     yield
     task.cancel()
@@ -69,6 +70,20 @@ async def head_as_get(request: Request, call_next):
 
 
 @app.middleware("http")
+async def partner_plan(request: Request, call_next):
+    """Labs, clinics, distributors and shops whose plan has ended can only see and renew their plan."""
+    auth = request.headers.get("authorization") or ""
+    if request.url.path.startswith("/api/") and auth.startswith("Bearer "):
+        from core.db import q
+        s = q("SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=?", (auth[7:],), one=True)
+        if s and s["role"] in ("lab", "clinic", "distributor"):
+            msg = await asyncio.to_thread(v5.sub_blocked, s, request.url.path)
+            if msg:
+                return JSONResponse({"error": msg, "code": "plan_ended"}, status_code=402)
+    return await call_next(request)
+
+
+@app.middleware("http")
 async def headers(request: Request, call_next):
     resp = await call_next(request)
     resp.headers["X-Content-Type-Options"] = "nosniff"
@@ -79,7 +94,7 @@ async def headers(request: Request, call_next):
     return resp
 
 
-for r in (r_public, r_patient, r_health, r_meds, r_support, r_rider, r_lab, r_dist, r_admin, site):
+for r in (r_public, v5, r_patient, r_health, r_meds, r_support, r_rider, r_lab, r_dist, r_admin, site):
     app.include_router(r.router)
 
 app.mount("/static", StaticFiles(directory=str(C.BASE / "static")), name="static")

@@ -12,7 +12,8 @@ function jobLine(j) {
   return `${esc(j.pickup_name)} → ${esc(j.drop_name)}`;
 }
 async function riderHome() {
-  $('#app').innerHTML = mobileShell('Rider app', S.user.name, '<div id="rh">Loading…</div>', { role: 'rider', right: sosBtn, nav: riderNav('jobs') });
+  $('#app').innerHTML = mobileShell('Rider app', S.user.name, '<div id="rbag"></div><div id="rh">Loading…</div>', { role: 'rider', right: sosBtn, nav: riderNav('jobs') });
+  every(10000, riderBag);
   every(2000, async () => {
     const d = await api('GET', '/api/rider/home').catch(() => null);
     if (!d || !$('#rh')) return;

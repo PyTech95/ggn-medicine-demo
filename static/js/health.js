@@ -200,16 +200,19 @@ function finderModal() {
 async function patientWallet() {
   $('#app').innerHTML = mobileShell('Wallet', 'Credit and refer a friend', '<div id="pw">Loading…</div>', { nav: patientNav(''), role: 'patient' });
   const d = await act(() => api('GET', '/api/patient/wallet')); if (!d || !$('#pw')) return;
-  const msg = `I book lab tests at home with ${BRAND().name}. Use my code ${d.ref_code} when you sign up and get ₹${d.welcome} off your first test: ${location.origin}/app`;
+  const R = d.rules || { max_pct: d.max_pct, min_order: 0, welcome: 0, reward: d.reward, friend: d.welcome };
+  const msg = `I book lab tests and order medicines with ${BRAND().name}. Sign up with my code ${d.ref_code}: we both get ₹${R.friend} when you complete your first order. ${location.origin}/app`;
   const KIND = { referral: 'Referral reward', welcome: 'Welcome credit', used: 'Used on a booking', refund: 'Returned', cashback: 'Cashback', admin: 'Added by support' };
   $('#pw').innerHTML = `<div class="card hero-card"><div class="small">Wallet balance</div><div class="big-num light">${rupee(d.balance)}</div>
-      <p class="small">Use it on home collections: up to ${d.max_pct}% of each bill. Tick “Use wallet” when you pay.</p><a class="btn light block" href="#/p/book">Book a test</a></div>
-    <div class="sec">Refer a friend</div><div class="card"><p class="small">Your friend gets <b>₹${d.welcome}</b> when they join with your code. You get <b>₹${d.reward}</b> when their first sample is collected.</p>
+      <p class="small">Use it on tests${R.on_meds ? ' and medicines' : ''}: up to ${R.max_pct}% of an order of ${rupee(R.min_order)} or more. Tick “Use wallet” when you pay.</p>
+      ${d.pending ? `<div class="note small mt">${rupee(d.pending)} on the way: ${d.pending_me ? `${rupee(d.pending_me)} for you when your first order is complete` : ''}${d.pending_me && d.pending_friends ? '; ' : ''}${d.pending_friends ? `${rupee(d.pending_friends)} when your friends complete their first order` : ''}.</div>` : ''}
+      <a class="btn light block mt" href="#/p/book">Book a test</a></div>
+    <div class="sec">Refer a friend</div><div class="card"><p class="small">When a friend joins with your code and completes their first order (a test or medicines), <b>you get ₹${R.reward}</b> and <b>they get ₹${R.friend}</b>.</p>
       <div class="codebox row mt"><span class="small muted">Your code</span><span class="big-code">${esc(d.ref_code)}</span></div>
       <div class="row gap mt"><a class="btn green grow" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">WhatsApp</a><button class="btn ghost grow" onclick="navigator.clipboard.writeText('${esc(d.ref_code)}').then(()=>toast('Code copied')).catch(()=>{})">Copy code</button></div>
-      ${d.friends.length ? `<div class="tiny muted mt">Friends who joined: ${d.friends.map(f => `${esc(f.name)}${f.rewarded ? ' ✓' : ' (first test pending)'}`).join(', ')}</div>` : ''}</div>
+      ${d.friends.length ? `<div class="tiny muted mt">Friends who joined: ${d.friends.map(f => `${esc(f.name)}${f.rewarded ? ' ✓' : ' (first order pending)'}`).join(', ')}</div>` : ''}</div>
     ${d.can_apply ? `<div class="card"><h3>Got a code from a friend?</h3><div class="row gap mt"><input class="in" id="rcode" placeholder="e.g. ANKIT250" style="text-transform:uppercase" aria-label="Referral code"><button class="btn nowrap" onclick="applyRef()">Apply</button></div></div>` : ''}
     <div class="sec">History</div><div class="card">${d.tx.length ? `<table class="mini">${d.tx.map(t => `<tr><td>${esc(KIND[t.kind] || t.kind)}<div class="tiny muted">${esc(t.note)} · ${fmtDay(t.ts)}</div></td><td class="r ${t.amount < 0 ? '' : 'ok'}"><b>${t.amount < 0 ? '−' : '+'} ${rupee(Math.abs(t.amount))}</b></td></tr>`).join('')}</table>` : '<div class="small muted">No wallet activity yet.</div>'}</div>
     <p class="tiny muted center mt">Wallet credit cannot be withdrawn as cash. Credit from cancelled bookings comes back here straight away.</p>`;
 }
-async function applyRef() { const r = await act(() => api('POST', '/api/patient/wallet/apply-code', { code: $('#rcode').value }), 'Code applied'); if (r) patientWallet(); }
+async function applyRef() { const r = await act(() => api('POST', '/api/patient/wallet/apply-code', { code: $('#rcode').value })); if (r) { toast(`Code applied: ₹${r.pending} comes to you with your first completed order`); patientWallet(); } }

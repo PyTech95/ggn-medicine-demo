@@ -618,6 +618,8 @@ async def save_lab(req: Request, u=Depends(superadmin)):
     else:
         lid = x("INSERT INTO labs(name,sector,address,lat,lng,phone,commission_pct,accreditation,active,email) "
                 "VALUES(?,?,?,?,?,?,?,?,?,?)", vals)
+        from .v5 import new_partner_trial
+        new_partner_trial("labs", lid)
         for tn, p, f, sla, cat, tubes in TEST_MENU:
             x("INSERT INTO tests(lab_id,name,price,fasting,sla_min,category,tubes) VALUES(?,?,?,?,?,?,?)",
               (lid, tn, p, f, sla, cat, tubes))
@@ -642,7 +644,10 @@ async def save_clinic(req: Request, u=Depends(superadmin)):
         x("UPDATE clinics SET name=?, sector=?, lat=?, lng=?, phone=?, active=? WHERE id=?",
           (name, sec, lat, lng, digits(b.get("phone")), 1 if b.get("active", 1) else 0, b["id"]))
     else:
-        x("INSERT INTO clinics(name,sector,lat,lng,phone) VALUES(?,?,?,?,?)", (name, sec, lat, lng, digits(b.get("phone"))))
+        cid = x("INSERT INTO clinics(name,sector,lat,lng,phone) VALUES(?,?,?,?,?)",
+                (name, sec, lat, lng, digits(b.get("phone"))))
+        from .v5 import new_partner_trial
+        new_partner_trial("clinics", cid)
     audit(u, "save_clinic", name)
     return {"ok": True}
 
@@ -667,6 +672,8 @@ async def save_distributor(req: Request, u=Depends(superadmin)):
     else:
         did = x("INSERT INTO distributors(name,address,sector,lat,lng,phone,gst,fee_base,fee_per_km,cold_fee,active,"
                 "retail,email,drug_licence) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)", vals)
+        from .v5 import new_partner_trial
+        new_partner_trial("distributors", did)
     if b.get("user_phone"):
         _ensure_user("distributor", f"{name} · {'Counter' if b.get('retail') else 'Dispatch'}", b["user_phone"],
                      "dist_id", did, "Partner pharmacy" if b.get("retail") else "Distributor", email)

@@ -191,13 +191,33 @@ CREATE TABLE IF NOT EXISTS wallet_tx(id INTEGER PRIMARY KEY, user_id INTEGER, ts
   note TEXT, ref TEXT DEFAULT '');
 CREATE INDEX IF NOT EXISTS ix_wal ON wallet_tx(user_id);
 CREATE TABLE IF NOT EXISTS reminders_sent(key TEXT PRIMARY KEY, ts REAL);
+CREATE TABLE IF NOT EXISTS partner_subs(id INTEGER PRIMARY KEY, kind TEXT, ref_id INTEGER, months INTEGER,
+  amount INTEGER, start REAL, end REAL, method TEXT DEFAULT '', status TEXT DEFAULT 'paid', note TEXT DEFAULT '',
+  created REAL);
+CREATE TABLE IF NOT EXISTS b2b_orders(id INTEGER PRIMARY KEY, code TEXT UNIQUE, shop_id INTEGER, dist_id INTEGER,
+  items TEXT DEFAULT '[]', total INTEGER DEFAULT 0, status TEXT, note TEXT DEFAULT '', reply TEXT DEFAULT '',
+  pay_method TEXT DEFAULT 'cod', booking_id INTEGER, created REAL, updated REAL);
+CREATE TABLE IF NOT EXISTS med_msgs(id INTEGER PRIMARY KEY, order_id INTEGER, ts REAL, sender TEXT, name TEXT,
+  text TEXT, photo TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS staff(id INTEGER PRIMARY KEY, name TEXT, phone TEXT, email TEXT DEFAULT '',
+  designation TEXT, dept TEXT DEFAULT '', joined TEXT, salary INTEGER DEFAULT 0, basic_pct INTEGER DEFAULT 50,
+  pf INTEGER DEFAULT 1, esi INTEGER DEFAULT 1, insurance TEXT DEFAULT '', leaves_year INTEGER DEFAULT 18,
+  user_id INTEGER, address TEXT DEFAULT '', bank TEXT DEFAULT '', pan TEXT DEFAULT '', uan TEXT DEFAULT '',
+  active INTEGER DEFAULT 1, notes TEXT DEFAULT '', created REAL);
+CREATE TABLE IF NOT EXISTS staff_leaves(id INTEGER PRIMARY KEY, staff_id INTEGER, start TEXT, end TEXT, days REAL,
+  kind TEXT, note TEXT DEFAULT '', status TEXT DEFAULT 'approved', created REAL);
+CREATE TABLE IF NOT EXISTS salary_slips(id INTEGER PRIMARY KEY, staff_id INTEGER, month TEXT, days INTEGER,
+  paid_days REAL, gross INTEGER, basic INTEGER, pf INTEGER, esi INTEGER, pt INTEGER DEFAULT 0, other INTEGER DEFAULT 0,
+  net INTEGER, employer_pf INTEGER DEFAULT 0, employer_esi INTEGER DEFAULT 0, status TEXT DEFAULT 'draft',
+  paid_at REAL, created REAL, UNIQUE(staff_id, month));
 """
 
 TABLES = ["settings", "users", "sessions", "otps", "areas", "territories", "zones", "labs", "clinics", "tests",
           "riders", "rider_apps", "members", "addresses", "distributors", "recipients", "products", "bookings",
           "events", "messages", "alerts", "notifications", "outbox", "coupons", "payouts", "cash_deposits",
           "settlements", "remittances", "audit", "mail_log", "med_orders", "tickets", "ticket_msgs", "enquiries",
-          "results", "vitals", "shares", "consults", "wallet_tx", "reminders_sent"]
+          "results", "vitals", "shares", "consults", "wallet_tx", "reminders_sent", "partner_subs", "b2b_orders",
+          "med_msgs", "staff", "staff_leaves", "salary_slips"]
 
 # Columns added after the first release. migrate() adds any that an older database is missing.
 MIGRATIONS = [("users", "notify_email", "INTEGER DEFAULT 1"), ("users", "deleted", "INTEGER DEFAULT 0"),
@@ -207,7 +227,35 @@ MIGRATIONS = [("users", "notify_email", "INTEGER DEFAULT 1"), ("users", "deleted
               ("users", "referred_by", "INTEGER"), ("users", "ref_rewarded", "INTEGER DEFAULT 0"),
               ("bookings", "wallet_used", "INTEGER DEFAULT 0"), ("med_orders", "refill_days", "INTEGER DEFAULT 0"),
               ("med_orders", "refill_due", "TEXT DEFAULT ''"), ("med_orders", "refill_notified", "INTEGER DEFAULT 0"),
-              ("med_orders", "reorder_of", "INTEGER")]
+              ("med_orders", "reorder_of", "INTEGER"),
+              # v5
+              ("users", "password_hash", "TEXT DEFAULT ''"), ("users", "clinic_id", "INTEGER"),
+              ("users", "welcome_given", "INTEGER DEFAULT 0"),
+              ("labs", "featured", "INTEGER DEFAULT 0"), ("labs", "chain", "TEXT DEFAULT ''"),
+              ("labs", "valid_until", "REAL"), ("labs", "main", "INTEGER DEFAULT 0"),
+              ("clinics", "default_lab_id", "INTEGER"), ("clinics", "chain", "TEXT DEFAULT ''"),
+              ("clinics", "email", "TEXT DEFAULT ''"), ("clinics", "address", "TEXT DEFAULT ''"),
+              ("clinics", "valid_until", "REAL"), ("clinics", "doctor", "TEXT DEFAULT ''"),
+              ("distributors", "discount_pct", "REAL DEFAULT 0"), ("distributors", "featured", "INTEGER DEFAULT 0"),
+              ("distributors", "valid_until", "REAL"),
+              ("products", "rate", "REAL DEFAULT 0"), ("products", "stock", "INTEGER DEFAULT 0"),
+              ("tests", "no_wallet", "INTEGER DEFAULT 0"),
+              ("bookings", "lab_rating", "INTEGER"), ("bookings", "pay_now_off", "INTEGER DEFAULT 0"),
+              ("bookings", "cancel_fee", "INTEGER DEFAULT 0"), ("bookings", "drop_by", "REAL"),
+              ("bookings", "clinic_id", "INTEGER"),
+              ("med_orders", "rating", "INTEGER"), ("med_orders", "rider_rating", "INTEGER"),
+              ("med_orders", "feedback", "TEXT DEFAULT ''"), ("med_orders", "wallet_used", "INTEGER DEFAULT 0"),
+              ("med_orders", "sub_active", "INTEGER DEFAULT 0"), ("med_orders", "sub_next", "TEXT DEFAULT ''"),
+              ("med_orders", "bill_photo", "TEXT DEFAULT ''"),
+              ("members", "phone", "TEXT DEFAULT ''"), ("members", "email", "TEXT DEFAULT ''"),
+              ("members", "send_reports", "INTEGER DEFAULT 1"),
+              ("med_orders", "group_id", "INTEGER"), ("med_orders", "auto_next", "INTEGER DEFAULT 0"),
+              ("med_orders", "expires_at", "REAL"), ("med_orders", "km", "REAL"),
+              ("distributors", "open_time", "TEXT DEFAULT '09:00'"), ("distributors", "close_time", "TEXT DEFAULT '22:00'"),
+              ("distributors", "always_open", "INTEGER DEFAULT 0"), ("distributors", "online", "INTEGER DEFAULT 1"),
+              ("clinics", "added_by_lab", "INTEGER"), ("clinics", "status", "TEXT DEFAULT 'active'"),
+              ("clinics", "loc_token", "TEXT"), ("clinics", "loc_set", "INTEGER DEFAULT 1"),
+              ("recipients", "loc_token", "TEXT"), ("recipients", "loc_set", "INTEGER DEFAULT 1")]
 
 DEFAULT_SETTINGS = {
     "slot_capacity": "2",        # visits per rider per slot (territory capacity = riders × this)
@@ -225,11 +273,32 @@ DEFAULT_SETTINGS = {
     "pickup_fee": "150",         # charged to a lab for each clinic-to-lab pickup
     "wider_fallback": "1",       # after neighbouring territories, try every other free rider before alerting Admin
     "med_delivery_fee": "40",    # patient medicine orders: flat delivery fee
-    "med_free_above": "499",     # ... free above this order value
+    "med_free_above": "0",       # ... free above this order value (0 = always charged)
+    "med_fee_base": "20",        # medicine delivery: base charge
+    "med_fee_per_km": "10",      # ... plus this per road km from the shop
+    "med_fee_min": "30",         # ... never less than this
+    "med_night_extra": "50",     # extra after 22:00 and before 06:00
+    "med_peak_extra": "20",      # extra 17:00–19:30 (evening traffic)
+    "med_reply_min": "30",       # a shop that does not answer in this many minutes is skipped
+    "med_max_shops": "5",        # shops a patient can ask for prices at once
     "reminder_hour": "19",       # IST hour for the evening-before fasting reminder
-    "referral_reward": "100",    # wallet credit to the referrer when the friend's first sample is collected
-    "referral_welcome": "100",   # wallet credit to the new patient who joins with a referral code
-    "wallet_max_pct": "50",      # share of a home-collection bill that wallet credit can pay
+    "welcome_bonus": "500",      # wallet credit for every new patient account (used only under the wallet rules)
+    "referral_reward": "500",    # credit to the referrer when the friend completes a first order
+    "referral_welcome": "500",   # credit to the friend (with a referral code) on that first completed order
+    "wallet_max_pct": "10",      # share of an order that wallet credit can pay
+    "wallet_min_order": "500",   # wallet credit works only on orders of at least this value
+    "wallet_on_meds": "1",       # wallet credit can pay for medicine orders
+    "wallet_excluded_meds": "",  # comma-separated medicine names (or parts) the wallet never pays for
+    "pay_now_off": "50",         # discount for paying online when booking a home collection
+    "door_cancel_fee": "100",    # visit charge when a booking is cancelled after the collector has set out
+    "drop_rounds": "08:00,10:00,12:00,14:00,16:00,18:00,20:00,22:00",  # lab drop times (IST)
+    "trial_days": "7",           # free days for a new partner (lab, clinic, distributor, shop)
+    "sub_lab": "2999",           # partner subscription, ₹ per month, by kind
+    "sub_clinic": "999",
+    "sub_distributor": "1999",
+    "sub_shop": "799",
+    "sub_6m_off_pct": "10",      # discount on 6-month plans
+    "location_required": "1",    # the app asks for location before anything else
     "temp_min": "2",             # sample cool-box range (°C); readings outside it raise an alert
     "temp_max": "8",
     "counters_day": "",
