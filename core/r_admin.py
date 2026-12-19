@@ -1045,6 +1045,8 @@ async def save_settings(req: Request, u=Depends(superadmin)):
 def reset(u=Depends(superadmin)):
     if not C.DEMO_MODE:
         raise HTTPException(403, "Reset is only available in demo mode")
+    from .v10 import backup_db
+    backup_db("before-reset")   # whatever was entered stays recoverable
     from .db import drop_all
     drop_all()
     seed()

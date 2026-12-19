@@ -1,9 +1,9 @@
 /* Swansetu web app service worker: the app shell loads fast and opens offline; live data (/api) always comes from
    the network. Scope: /app */
-const CACHE = 'swansetu-app-v31';
-const SHELL = ['/app', '/static/style.css?v=31', '/static/js/core.js?v=31', '/static/js/charts.js?v=31',
-  '/static/js/patient.js?v=31', '/static/js/rider.js?v=31', '/static/js/lab.js?v=31', '/static/js/dist.js?v=31',
-  '/static/js/admin.js?v=31', '/static/js/support.js?v=31', '/static/js/health.js?v=31', '/static/js/v5.js?v=31', '/static/js/v6.js?v=31', '/static/js/v7.js?v=31', '/static/js/v8.js?v=31', '/static/js/v9.js?v=31', '/static/vendor/leaflet/leaflet.js',
+const CACHE = 'swansetu-app-v32';
+const SHELL = ['/app', '/static/style.css?v=32', '/static/js/core.js?v=32', '/static/js/charts.js?v=32',
+  '/static/js/patient.js?v=32', '/static/js/rider.js?v=32', '/static/js/lab.js?v=32', '/static/js/dist.js?v=32',
+  '/static/js/admin.js?v=32', '/static/js/support.js?v=32', '/static/js/health.js?v=32', '/static/js/v5.js?v=32', '/static/js/v6.js?v=32', '/static/js/v7.js?v=32', '/static/js/v8.js?v=32', '/static/js/v9.js?v=32', '/static/js/v10.js?v=32', '/static/vendor/leaflet/leaflet.js',
   '/static/vendor/leaflet/leaflet.css', '/static/icon.svg', '/static/icon-512.png', '/static/brand/mark.svg?v=1',
   '/static/brand/logo-full.svg?v=1'];
 

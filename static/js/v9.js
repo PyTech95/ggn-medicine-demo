@@ -138,8 +138,9 @@ async function riderVisitPage(id) {
       <div class="row gap">${nav ? `<a class="btn ghost grow" href="${nav}" target="_blank" rel="noopener" onclick="api('POST','/api/rider/visits/${v.id}/start').catch(()=>{})">Start ride</a>` : ''}<button class="btn green grow" onclick="visitCheckin(${v.id})">I have reached</button></div>`}</div>`}
     ${here || done ? `<div class="card"><h3>Photos</h3>
       <div class="thumbs">${v.photos.map(x => x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener"><img src="${esc(x.url)}" alt="${x.kind === 'front' ? 'Front of the place' : 'Photo'}"></a>` : '<span class="thumb-ph">Sample photo</span>').join('')}</div>
-      ${done ? '' : `<div class="row gap mt"><label class="btn ${front.length ? 'ghost' : ''} grow">${front.length ? 'Retake front' : 'Front photo *'}<input class="hide" type="file" accept="image/*" capture="environment" onchange="visitPhoto(${v.id}, this, 'front')"></label>
+      ${done ? '' : `<div class="row gap mt"><label class="btn ${front.length ? 'ghost' : ''} grow">${front.length ? 'Retake front' : 'Front photo'}<input class="hide" type="file" accept="image/*" capture="environment" onchange="visitPhoto(${v.id}, this, 'front')"></label>
         <label class="btn ghost grow">More photos<input class="hide" type="file" accept="image/*" capture="environment" onchange="visitPhoto(${v.id}, this, 'other')"></label></div>
+        <label class="chk mt"><input type="checkbox" id="vnp" ${v.photo_note ? 'checked' : ''}><div>Photo not allowed here</div></label>
         <p class="tiny muted mt">Front of the place, then anything useful: letterhead, visiting card, rate list.</p>`}</div>
       <div class="card"><h3>What was discussed</h3>
         ${v.voice_url ? `<audio controls src="${esc(v.voice_url)}" style="width:100%"></audio>` : v.voice === 'sample' ? '<div class="tiny muted">Sample voice note</div>' : ''}
@@ -193,7 +194,7 @@ async function voiceRec(id) {
   S.recT = setInterval(() => { const s = Math.round((Date.now() - t0) / 1000); if ($('#vrec')) $('#vrec').textContent = `Stop · ${s}s`; if (s >= 180) rec.stop(); }, 500);
 }
 async function visitSubmit(id) {
-  const body = { notes: $('#vnt').value, contact_name: $('#vcn').value, contact_phone: $('#vcp').value, follow_up: $('#vfu') ? $('#vfu').value : '' };
+  const body = { notes: $('#vnt').value, contact_name: $('#vcn').value, contact_phone: $('#vcp').value, follow_up: $('#vfu') ? $('#vfu').value : '', photo_not_allowed: !!($('#vnp') && $('#vnp').checked) };
   body[S.visit.kind === 'verification' ? 'verify_result' : 'outcome'] = $('#vout').value;
   if (await act(() => api('POST', `/api/rider/visits/${id}/done`, body), 'Visit submitted')) location.hash = '#/r/visits';
 }

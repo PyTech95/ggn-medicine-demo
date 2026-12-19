@@ -44,8 +44,8 @@ CREATE TABLE IF NOT EXISTS rider_days(id INTEGER PRIMARY KEY, rider_id INTEGER, 
 """
 KINDS = {"lab": "Lab", "diagnostic": "Diagnostic centre", "clinic": "Clinic", "hospital": "Hospital",
          "shop": "Medical shop", "distributor": "Distributor", "other": "Other"}
-OUTCOMES = {"interested": "Interested", "follow_up": "Follow up", "signed_up": "Signed up", "partner": "Already a partner",
-            "not_interested": "Not interested", "closed": "Closed / not found"}
+OUTCOMES = {"wants_join": "Wants to join", "interested": "Interested", "follow_up": "Follow up", "signed_up": "Joined",
+            "partner": "Already a partner", "not_interested": "Not interested", "closed": "Closed / not found"}
 VERIFY = {"confirmed": "Visit confirmed", "not_met": "They say nobody came", "details_wrong": "Details do not match",
           "closed": "Place closed or not found"}
 
@@ -117,9 +117,13 @@ def day_stats(rider_id, day):
     for a, b in zip(pts, pts[1:]):
         d = geo.hav(a["lat"], a["lng"], b["lat"], b["lng"])
         dt = b["ts"] - a["ts"]
-        if dt <= 0 or dt > 1800:
+        if dt <= 0:
             continue
         kmh = d / (dt / 3600)
+        if dt > 1800:   # the app was closed on the way: count the straight distance between the two points, no moving time
+            if d >= 0.05 and kmh < 80:
+                km += d
+            continue
         if d * 1000 >= 15 and kmh < 120:
             km += d
             if kmh >= 3:
@@ -448,8 +452,9 @@ async def visit_done(vid: int, req: Request, r=Depends(rider_dep)):
     if not v["checkin_at"]:
         raise HTTPException(400, "Check in at the place first")
     b = await req.json()
-    if not any(p.get("kind") == "front" for p in jl(v["photos"], [])):
-        raise HTTPException(400, "Add the photo of the front of the place")
+    photo_note = "not_allowed" if b.get("photo_not_allowed") else ""
+    if not jl(v["photos"], []) and not photo_note:
+        raise HTTPException(400, "Take a photo of the place, or tick “Photo not allowed here”")
     cname = (b.get("contact_name") or "").strip()[:60]
     cphone = "".join(ch for ch in str(b.get("contact_phone") or "") if ch.isdigit())[-10:]
     notes = (b.get("notes") or "").strip()[:2000]
@@ -467,7 +472,7 @@ async def visit_done(vid: int, req: Request, r=Depends(rider_dep)):
         raise HTTPException(400, "Choose how the visit went")
     fu = (b.get("follow_up") or "")[:10]
     x("UPDATE visits SET status='done', done_at=?, notes=?, contact_name=?, contact_phone=?, outcome=?, follow_up=?, "
-      "verify_result=? WHERE id=?", (now(), notes, cname, cphone, outcome, fu, vr, vid))
+      "verify_result=?, photo_note=? WHERE id=?", (now(), notes, cname, cphone, outcome, fu, vr, photo_note, vid))
     p = q("SELECT * FROM places WHERE id=?", (v["place_id"],), one=True)
     if p and cname and not p["contact_name"]:
         x("UPDATE places SET contact_name=?, phone=CASE WHEN phone='' THEN ? ELSE phone END WHERE id=?", (cname, cphone, p["id"]))
@@ -500,7 +505,9 @@ def admin_field(day: str = "", u=Depends(staff_admin)):
     ids |= {r["id"] for r in q("SELECT DISTINCT rider_id AS id FROM track_points WHERE ts>=? AND ts<?", (t0, t1))}
     ids |= {r["id"] for r in q("SELECT rider_id AS id FROM rider_days WHERE day=?", (d,))}
     out = []
-    for r in q("SELECT id, name, phone, skill, status, lat, lng, last_update FROM riders WHERE active=1 ORDER BY name"):
+    for r in q("SELECT id, name, phone, skill, status, lat, lng, last_update, active FROM riders ORDER BY name"):
+        if not r["active"] and r["id"] not in ids:
+            continue   # someone who has left shows only on the days they worked
         st = day_stats(r["id"], d) if r["id"] in ids else None
         if st:
             st.pop("stops", None)
@@ -512,7 +519,7 @@ def admin_field(day: str = "", u=Depends(staff_admin)):
 @router.get("/api/admin/field/{rid}")
 def admin_field_rider(rid: int, day: str = "", u=Depends(staff_admin)):
     d = _day(day) if day else today_ist().isoformat()
-    r = q("SELECT id, name, phone, skill, status, lat, lng FROM riders WHERE id=?", (rid,), one=True)
+    r = q("SELECT id, name, phone, skill, status, lat, lng, active FROM riders WHERE id=?", (rid,), one=True)
     if not r:
         raise HTTPException(404, "Rider not found")
     t0, t1 = day_bounds(d)

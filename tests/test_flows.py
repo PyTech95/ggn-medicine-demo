@@ -755,7 +755,7 @@ def test_v9_field_visits():
     assert "Check in" in call("POST", f"/api/rider/visits/{v['id']}/done", DEEPAK, ok=False, json={})["error"]
     call("POST", f"/api/rider/visits/{v['id']}/start", DEEPAK)
     call("POST", f"/api/rider/visits/{v['id']}/checkin", DEEPAK, json={"lat": 28.4402, "lng": 77.0603})
-    assert "front" in call("POST", f"/api/rider/visits/{v['id']}/done", DEEPAK, ok=False, json={"contact_name": "X", "notes": "y", "outcome": "interested"})["error"]
+    assert "photo" in call("POST", f"/api/rider/visits/{v['id']}/done", DEEPAK, ok=False, json={"contact_name": "X", "notes": "y", "outcome": "interested"})["error"]
     assert requests.post(B + f"/api/rider/visits/{v['id']}/photo", headers=h, data={"kind": "front"}, files={"file": jpg}).ok
     assert requests.post(B + f"/api/rider/visits/{v['id']}/voice", headers=h, files={"file": ("v.webm", b"\x1aE\xdf\xa3 voice", "audio/webm")}).ok
     assert "name of the person" in call("POST", f"/api/rider/visits/{v['id']}/done", DEEPAK, ok=False, json={"outcome": "interested"})["error"]
@@ -793,6 +793,63 @@ def test_v9_field_visits():
     call("POST", f"/api/rider/visits/{cv['id']}/done", SUNIL, json={"contact_name": "Reception", "notes": "Nobody remembers",
                                                                  "verify_result": "not_met"})
     assert any("Visit check" in n["title"] for n in call("GET", "/api/notifications", ADMIN)["items"])
+
+
+def test_v10_one_screen_visits_month_report_and_people_who_leave():
+    """Monday flow: Visits → + → one screen (photo or "not allowed", contact, number, result, location) → Submit.
+    The rider keeps his list; Admin gets the list, CSV, month report; visits stay after the person leaves."""
+    SANJAY, VIKRAM = "9810000015", "9810000017"
+    jpg = ("p.jpg", b"\xff\xd8\xff photo", "image/jpeg")
+    hs = {"Authorization": "Bearer " + login(SANJAY)}
+    requests.post(B + "/api/rider/day/start", headers=hs, data={"lat": "28.45", "lng": "77.03"}, files={"selfie": jpg})
+    base = {"name": "Sai Clinic", "kind": "clinic", "address": "Sector 14 market", "lat": "28.4700", "lng": "77.0430", "acc": "12",
+            "contact_name": "Dr. Gupta", "contact_phone": "98100 55555", "outcome": "wants_join", "notes": "Wants rates"}
+    post = lambda h, data, files=None: requests.post(B + "/api/rider/visits/quick", headers=h, data=data, files=files)
+    # no photo and no "not allowed" tick → asked for one of them; no number → asked for it
+    assert "photo" in post(hs, base).json()["error"]
+    assert "mobile" in post(hs, {**base, "contact_phone": "", "photo_not_allowed": "1"}).json()["error"]
+    assert "location" in post(hs, {**base, "lat": "", "photo_not_allowed": "1"}).json()["error"]
+    r = post(hs, {**base, "photo_not_allowed": "1"})
+    assert r.ok, r.text
+    v = r.json()
+    assert v["status"] == "done" and v["photo_note"] == "not_allowed" and v["via"] == "quick" and v["contact_phone"] == "9810055555"
+    assert v["place"]["name"] == "Sai Clinic" and abs(v["checkin_lat"] - 28.47) < 1e-6
+    # same place again today: refused; another place with photos and a voice note
+    assert "already submitted" in post(hs, {**base, "place_id": str(v["place_id"]), "photo_not_allowed": "1"}).json()["error"]
+    r2 = post(hs, {**base, "name": "Apex Path Lab", "kind": "lab", "lat": "28.4710", "lng": "77.0450", "outcome": "follow_up",
+                   "follow_up": "2026-12-28"}, files=[("photos", jpg), ("photos", ("b.jpg", b"\xff\xd8\xff two", "image/jpeg")),
+                                                     ("voice", ("v.webm", b"\x1aE\xdf\xa3 v", "audio/webm"))])
+    assert r2.ok, r2.text
+    v2 = r2.json()
+    assert len(v2["photos"]) == 2 and v2["photos"][0]["kind"] == "front" and v2["voice_url"]
+    # another rider: blocked for 5 days with who and when
+    assert "was visited on" in requests.post(B + "/api/rider/visits/quick", headers={"Authorization": "Bearer " + login(VIKRAM)},
+                                             data={**base, "place_id": str(v["place_id"]), "photo_not_allowed": "1"}).json()["error"]
+    mine = call("GET", "/api/rider/visits", SANJAY)
+    assert mine["count"] >= 2 and any(x["place"] == "Apex Path Lab" for g in mine["days"] for x in g["visits"])
+    # Admin: list with filters and the Google Maps link, CSV, month report
+    lst = call("GET", "/api/admin/visits", ADMIN)
+    sai = next(i for i in lst["items"] if i["place"] == "Sai Clinic")
+    assert sai["map"].startswith("https://www.google.com/maps?q=28.47") and sai["outcome"] == "Wants to join" and sai["photo_note"]
+    assert all(i["outcome_key"] == "follow_up" for i in call("GET", "/api/admin/visits", ADMIN, params={"outcome": "follow_up"})["items"])
+    assert call("GET", "/api/admin/visits", ADMIN, params={"text": "apex"})["count"] == 1
+    csv_text = call("GET", "/api/admin/visits-export.csv", ADMIN).text
+    assert "Sai Clinic" in csv_text and "google.com/maps" in csv_text and "not allowed" in csv_text
+    full = call("GET", f"/api/admin/visits/{v2['id']}", ADMIN)
+    assert full["photos"] and full["map"]
+    mon = call("GET", "/api/admin/field-month", ADMIN)
+    sanjay = next(p for p in mon["people"] if p["phone"] == SANJAY)
+    assert sanjay["visits"] >= 2 and sanjay["days"] >= 1 and sanjay["places"] >= 2
+    days = call("GET", "/api/admin/field-month", ADMIN, params={"rider": sanjay["id"]})["days"]
+    assert days and days[-1]["visits"] >= 2
+    # the person leaves: switched off, the visits and the day stay with the company
+    assert call("POST", f"/api/admin/riders/{sanjay['id']}/active", ADMIN, json={"active": False}).get("ok") is not False
+    after = call("GET", "/api/admin/visits", ADMIN, params={"rider": sanjay["id"]})
+    assert after["count"] >= 2 and all(i["left"] for i in after["items"])
+    assert any(p["id"] == sanjay["id"] and not p["active"] for p in after["people"])
+    assert any(r["id"] == sanjay["id"] for r in call("GET", "/api/admin/field", ADMIN)["riders"])
+    assert any(p["id"] == sanjay["id"] for p in call("GET", "/api/admin/field-month", ADMIN)["people"])
+    call("POST", f"/api/admin/riders/{sanjay['id']}/active", ADMIN, json={"active": True})
 
 
 def test_v9_clinics_join_through_their_lab():
