@@ -191,8 +191,8 @@ async function pharmacyOrders() {
   const row = o => `<tr class="${o.status === 'RX_REVIEW' ? 'hl-row' : ''}"><td><b>${esc(o.code)}</b><div class="tiny muted">${fmtDT(o.created)}</div></td><td>${esc(o.patient_name)}<div class="tiny muted">${esc(o.sector || '')}</div></td>
     <td class="small" style="max-width:300px">${o.items.length ? esc(o.items.map(i => i.name + ' × ' + i.qty).join(', ')) : esc(o.request || '')}${o.rx_urls.length ? `<div>${o.rx_urls.map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener">Prescription ${i + 1}</a>`).join(' · ')}</div>` : o.rx_sample ? '<div class="tiny muted">Sample prescription (demo)</div>' : ''}</td>
     <td class="nowrap">${o.total ? rupee(o.total) : '—'}${o.pay_method ? `<div class="tiny muted">${o.pay_method === 'cod' ? 'Cash on delivery' : 'Paid online'}</div>` : ''}</td>
-    <td>${moPill(o.status)}${o.status === 'RX_REVIEW' && o.expires_at ? `<div class="tiny muted">Reply by ${fmtTime(o.expires_at)}</div>` : ''}${o.delivery ? `<div class="tiny muted">${esc(o.delivery.code)}${o.rider ? ' · ' + esc(o.rider.name) : ''}</div>` : ''}</td>
-    <td class="nowrap">${['RX_REVIEW', 'QUOTED'].includes(o.status) ? `<button class="btn sm" onclick="quoteModal(${o.id})">${o.status === 'QUOTED' ? 'Edit quote' : 'Send quote'}</button>` : ''}${o.track_url ? ` <a class="btn sm plain" href="${esc(o.track_url)}" target="_blank" rel="noopener">Track</a>` : ''}</td></tr>`;
+    <td>${moPill(o.status)}${o.status === 'RX_REVIEW' && o.expires_at ? `<div class="tiny muted">Reply by ${fmtTime(o.expires_at)}</div>` : ''}${o.delivery ? `<div class="tiny muted">${esc(o.delivery.code)}${o.rider ? ' · ' + esc(o.rider.name) + (o.rider.vehicle_no ? ' (' + esc(o.rider.vehicle_no) + ')' : '') : ''}</div>` : ''}${o.status === 'CONFIRMED' && o.otp ? `<div class="otp-chip">OTP <b>${esc(o.otp)}</b></div>${o.finding_rider ? '<div class="tiny muted">Finding a rider…</div>' : ''}` : ''}</td>
+    <td class="nowrap">${['RX_REVIEW', 'QUOTED'].includes(o.status) ? `<button class="btn sm" onclick="quoteModal(${o.id})">${o.status === 'QUOTED' ? 'Edit quote' : 'Send quote'}</button>` : ''}${o.at_shop ? `<button class="btn sm green" onclick="shopHandover(${o.id})">Rider is here: hand over</button>` : ''}${o.track_url && o.status === 'OUT_FOR_DELIVERY' ? ` <a class="btn sm" href="${esc(o.track_url)}" target="_blank" rel="noopener">Track rider</a>` : o.track_url ? ` <a class="btn sm plain" href="${esc(o.track_url)}" target="_blank" rel="noopener">Track</a>` : ''}</td></tr>`;
   const table = (rows, empty) => `<div class="scroll-x"><table class="tbl"><thead><tr><th>Order</th><th>Patient</th><th>Prescription / items</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody>${rows.map(row).join('') || `<tr><td colspan="6" class="muted">${empty}</td></tr>`}</tbody></table></div>`;
   $('#dst').innerHTML = `<div class="d-head"><div><h1>Patient orders</h1><div class="muted">Read the prescription, send a priced quote. When the patient approves, pack it; a rider collects it from you and delivers with OTP.</div></div>${shopBar()}</div>
     ${d.retail ? '' : '<div class="note">This account is not set up to receive patient orders. Ask operations to mark it as a partner pharmacy.</div>'}
@@ -247,4 +247,18 @@ function quoteTotal() {
   const sub = $$('#qlines .qrow').reduce((t, r) => { const f = $$('input', r); return t + (parseFloat(f[2].value) || 0) * (parseFloat(f[3].value) || 0); }, 0);
   const disc = Math.min(sub, parseFloat($('#qdisc').value) || 0), fee = S.pmo.free_above && sub - disc >= S.pmo.free_above ? 0 : (S.qfee != null ? S.qfee : S.pmo.fee);
   $('#qsum').innerHTML = `<span>Medicines ${rupee(sub)}${disc ? ' − ' + rupee(disc) : ''} + delivery ${fee ? rupee(fee) + (S.qkm ? ` (${S.qkm} km, set by ${esc(BRAND().name)})` : '') : 'free'}</span><b>${rupee(sub - disc + fee)}</b>`;
+}
+
+// the rider tells the order OTP at the counter; entering it hands the medicines over and starts the delivery
+function shopHandover(id) {
+  const o = S.pmo.orders.find(x => x.id === id); if (!o) return;
+  modal(`<h3>Hand over ${esc(o.code)}</h3>
+    <p class="small">Rider: <b>${esc(o.rider ? o.rider.name : '')}</b>${o.rider && o.rider.vehicle_no ? ' · ' + esc(o.rider.vehicle_no) : ''}. Ask the rider for the order OTP and type it here.</p>
+    <label class="f" for="hootp">Order OTP from the rider</label><input class="in big" id="hootp" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="••••">
+    <p class="tiny muted mt">It should match the OTP on this order (${esc(o.otp || '')}). After this the patient, you and Admin can follow the rider live.</p>
+    <div class="sheet-foot"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn green grow" id="hogo">Hand over to the rider</button></div>`);
+  $('#hogo').onclick = async () => {
+    const r = await act(() => api('POST', `/api/dist/meds/${id}/handover`, { otp: $('#hootp').value }), 'Handed over. The delivery has started.');
+    if (r) { closeModal(); pharmacyOrders(); }
+  };
 }

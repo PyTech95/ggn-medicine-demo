@@ -119,6 +119,24 @@ function navBtn(lat, lng) { return `<a class="btn ghost grow" target="_blank" re
 function riderStep(b) {
   const home = b.type === 'home', dl = b.type === 'delivery', st = b.status, f = b.flags;
   const release = ['ASSIGNED', 'CONFIRMING', 'CONFIRMED', 'UNREACHABLE'].includes(st) ? `<button class="btn plain block" onclick="releaseJob(${b.id})">I can’t do this job</button>` : '';
+  // patient medicine orders: one order OTP; the shop enters it to hand over, then deliver to the patient
+  if (dl && b.subtype === 'patient') {
+    if (['ASSIGNED', 'EN_ROUTE', 'ARRIVED'].includes(st)) {
+      return `<div class="card hl"><h3>1 · Collect from ${esc(b.pickup_name)}</h3><p class="small">${esc(b.addr || '')}</p>
+        <div class="otp-box mt"><span>Order OTP</span><b>${esc(b.order_otp || '')}</b></div>
+        <p class="small mt">Tell this OTP to the shop. They enter it in their app, hand you the medicines, and your delivery starts here by itself.</p>
+        <div class="row gap mt">${navBtn(b.lat, b.lng)}${st === 'ASSIGNED' ? `<button class="btn ghost grow" onclick="jobAct(${b.id},{action:'start_trip'})">Share my location</button>` : ''}</div>
+        <div class="tiny muted mt center">Waiting for the shop to confirm…</div>${release}</div>`;
+    }
+    if (['OUT_FOR_DELIVERY', 'AT_DROP'].includes(st)) {
+      return `<div class="card hl"><h3>2 · Deliver to ${esc(b.drop_name)}</h3><p class="small">${esc(b.drop_addr || '')}</p>
+        <div class="row gap mt">${navBtn(b.drop_lat, b.drop_lng)}</div>
+        <label class="f" for="podname">Received by</label><input class="in" id="podname" placeholder="Name of the person" value="${esc(b.drop_name || '')}">
+        <label class="f" for="podph">Photo of the handover (optional)</label><input class="in" id="podph" type="file" accept="image/*" capture="environment">
+        ${b.cod_amount ? `<label class="chk mt"><input type="checkbox" id="cod"><div>I collected <b>${rupee(b.cod_amount)}</b> cash or UPI</div></label>` : ''}
+        <button class="btn green block mt" onclick="deliver(${b.id})">Delivered</button><button class="btn plain block" onclick="failDelivery(${b.id})">Could not deliver</button></div>`;
+    }
+  }
   if (home && ['ASSIGNED', 'CONFIRMING', 'UNREACHABLE'].includes(st)) {
     return `<div class="card hl"><h3>1 · Confirm before you leave</h3><ul class="steps"><li class="done"><span class="b">✓</span>App notification sent to the patient</li></ul>
       <div class="col mt"><button class="btn ghost" onclick="callPatient(${b.id},'call_main')">Call main number (masked)</button>
@@ -192,7 +210,7 @@ async function deliver(id) {
     const fd = new FormData(); fd.append('file', ph.files[0]); fd.append('kind', 'pod');
     if (!await act(() => api('POST', `/api/jobs/${id}/photo`, undefined, fd))) return;
   }
-  const r = await jobAct(id, { action: 'deliver', otp: $('#podotp').value, receiver: $('#podname').value, cod_collected: $('#cod') ? $('#cod').checked : false });
+  const r = await jobAct(id, { action: 'deliver', otp: $('#podotp') ? $('#podotp').value : '', receiver: $('#podname').value, cod_collected: $('#cod') ? $('#cod').checked : false });
   if (r) toast('Delivered. Well done!');
 }
 async function callPatient(id, which) {

@@ -131,8 +131,14 @@ function medCard(o) {
   let actn = '';
   if (o.status === 'QUOTED') actn = `${o.can_save ? `<div class="note small mt">Save ${rupee(o.can_save)} with same-salt generics from the pharmacy. Tick the ones you want.</div>` : ''}${o.saved ? `<div class="note small mt ok">You are saving ${rupee(o.saved)} with generics.</div>` : ''}<div class="row gap mt"><button class="btn ghost" onclick="cancelMed(${o.id})">Cancel</button><button class="btn grow" onclick="approveMed(${o.id})">Approve ${rupee(o.total)}</button></div>`;
   else if (o.status === 'RX_REVIEW') actn = `<div class="small muted mt">${esc(o.pharmacy ? o.pharmacy.name : 'The pharmacy')} is checking your prescription.</div><button class="btn sm plain mt" onclick="cancelMed(${o.id})">Cancel order</button>`;
+  if (['CONFIRMED', 'OUT_FOR_DELIVERY'].includes(o.status)) {
+    // one order OTP: the rider tells it at the shop; then the rider can be followed live
+    const out = o.status === 'OUT_FOR_DELIVERY';
+    actn = `${o.otp ? `<div class="otp-line mt">Order OTP <b>${esc(o.otp)}</b><span class="tiny muted">The rider tells this code at the shop to collect your medicines</span></div>` : ''}
+      <div class="small mt">${out ? `<b>${esc(o.rider ? o.rider.name : 'The rider')}</b> has your medicines and is on the way.` : o.rider ? `<b>${esc(o.rider.name)}</b> is going to ${esc(o.pharmacy ? o.pharmacy.name : 'the shop')} to collect them.` : 'Finding a rider near the shop…'}</div>
+      ${o.track_url && (out || o.rider) ? `<a class="btn block mt" href="${esc(o.track_url)}" target="_blank" rel="noopener">Track the rider live</a>` : ''}`;
+  }
   if (['RX_REVIEW', 'QUOTED', 'CONFIRMED', 'OUT_FOR_DELIVERY'].includes(o.status)) actn += `<button class="btn sm ghost mt" onclick="medChat(${o.id})">Chat with the shop</button>${callButton(o.id, 'Talk with the shop')}`;
-  else if (o.otp) actn = `<div class="otp-line mt">Delivery OTP <b>${esc(o.otp)}</b><span class="tiny muted">Share it only when the parcel is in your hands</span></div>${o.rider ? `<div class="small mt">${esc(o.rider.name)} is delivering</div>` : ''}${o.track_url ? `<a class="btn block mt" href="${esc(o.track_url)}" target="_blank" rel="noopener">Track live</a>` : ''}`;
   else if (['REJECTED', 'EXPIRED'].includes(o.status)) actn = `<div class="note small mt">${esc(o.reject_reason)}</div>${nextShopButtons(o.id)}`;
   else if (o.status === 'DELIVERED') actn = `${o.delivery ? `<div class="small muted mt">Delivered to ${esc(o.delivery.pod_name || '')} · ${fmtDT(o.delivered_at)}</div>` : `<div class="small muted mt">Delivered ${fmtDT(o.delivered_at)}</div>`}${o.saved ? `<div class="tiny ok">Saved ${rupee(o.saved)} with generics</div>` : ''}
     <div class="row gap mt"><button class="btn ghost grow" onclick="refillModal(${o.id},${o.refill_days || 0})">${o.refill_due ? 'Reminder ' + fmtDay(new Date(o.refill_due + 'T09:00:00+05:30').getTime() / 1000) : 'Remind me'}</button><button class="btn grow" onclick="reorderMed(${o.id})">Reorder</button></div>

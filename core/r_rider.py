@@ -116,8 +116,15 @@ def rider_offer(bid: int, action: str, r=Depends(rider_of)):
             raise HTTPException(400, "Go on duty to accept jobs")
         accept_offer(b, r)
         if b["type"] == "delivery":
-            notify_role("distributor", "Rider assigned", f"{r['name']} will deliver {b['code']} to {b['drop_name']}",
-                        "#/dist/orders", dist_id=b["dist_id"])
+            patient_order = b.get("subtype") == "patient"
+            notify_role("distributor", "Rider assigned",
+                        f"{r['name']} ({r['vehicle_no'] or r['vehicle']}) is coming for {b['code']}. "
+                        + ("Ask for the order OTP and enter it when you hand over." if patient_order
+                           else f"Deliver to {b['drop_name']}."),
+                        "#/dist/meds" if patient_order else "#/dist/orders", dist_id=b["dist_id"])
+            if patient_order and b["user_id"]:
+                notify(b["user_id"], "Rider assigned", f"{r['name']} is going to the shop to collect your medicines.",
+                       "#/p/meds")
         if r["status"] == "available":
             x("UPDATE riders SET status='busy' WHERE id=?", (r["id"],))
     elif action == "decline":
@@ -257,6 +264,8 @@ async def job_action(bid: int, req: Request, r=Depends(rider_of)):
         event(bid, "rider", f"Left for {lab['name']}")
     # ---------------- medicine delivery steps
     elif dl and a == "pickup":
+        if b.get("subtype") == "patient":
+            raise HTTPException(400, "The shop confirms the pickup: tell them the order OTP shown here.")
         if st != "ARRIVED":
             raise HTTPException(400, "Mark arrival at the pickup first")
         count = int(body.get("packages") or 0)
@@ -278,9 +287,16 @@ async def job_action(bid: int, req: Request, r=Depends(rider_of)):
         upd(bid, status="AT_DROP")
         event(bid, "rider", f"Arrived at {b['drop_name']} (geo-check passed, {d:.0f} m)")
     elif dl and a == "deliver":
-        if st != "AT_DROP":
+        patient_order = b.get("subtype") == "patient"
+        if st != "AT_DROP" and not (patient_order and st == "OUT_FOR_DELIVERY"):
             raise HTTPException(400, "Mark arrival at the delivery address first")
-        if str(body.get("otp", "")).strip() != b["pod_otp"]:
+        if patient_order:
+            # one order OTP is used at the shop; at the door the rider records who received it, where he was and a photo
+            far = geo.hav(r["lat"], r["lng"], b["drop_lat"], b["drop_lng"]) * 1000 if b.get("drop_lat") else 0
+            if far > 1500 and not C.DEMO_MODE:
+                x("INSERT INTO alerts(ts,kind,text,rider_id,booking_id) VALUES(?,?,?,?,?)",
+                  (now(), "pod_far", f"{b['code']} marked delivered {far / 1000:.1f} km from the address", r["id"], bid))
+        elif str(body.get("otp", "")).strip() != b["pod_otp"]:
             event(bid, "rider", "Delivery OTP did not match")
             raise HTTPException(400, "OTP does not match. Ask the receiver for the OTP sent to their phone.")
         name = (body.get("receiver") or "").strip()[:60]
@@ -293,7 +309,8 @@ async def job_action(bid: int, req: Request, r=Depends(rider_of)):
             kw.update(cod_status="collected", cash_amount=b["cod_amount"], cash_settled=0)
             extra = f"; ₹{b['cod_amount']:,} COD collected"
         upd(bid, status="DELIVERED", pod_name=name, delivered_at=now(), **kw)
-        event(bid, "rider", f"Delivered to {name} with OTP{extra}{'; photo saved' if b['pod_photo'] else ''}")
+        event(bid, "rider", f"Delivered to {name}{'' if b.get('subtype') == 'patient' else ' with OTP'}{extra}"
+                            f"{'; photo saved' if b['pod_photo'] else ''}")
         finish_job(get_b(bid), r["id"])
         med_progress(get_b(bid), "delivered")
         notify_role("distributor", "Delivered", f"{b['code']} delivered to {b['drop_name']} ({name}){extra}",

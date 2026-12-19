@@ -67,6 +67,9 @@ def booking_view(b, role="patient", light=False):
         b.pop("handover_otp", None)
         b.pop("pod_otp", None)
     elif role == "rider":
+        # patient medicine orders have one order OTP: the rider tells it at the shop to collect the medicines
+        if b["type"] == "delivery" and b.get("subtype") == "patient" and b["status"] in ("ASSIGNED", "EN_ROUTE", "ARRIVED"):
+            b["order_otp"] = b.get("handover_otp")
         if b["status"] == "ARRIVED" and b["type"] == "home" and demo:
             b["demo_code"] = b.get("verify_code")
         if b["type"] == "delivery" and b["status"] == "AT_DROP" and demo:

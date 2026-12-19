@@ -56,10 +56,13 @@ def view(mo, role="patient"):
             mo["track_url"] = track_url(b)
             mo["delivery"] = {"code": b["code"], "status": b["status"], "pod_name": b["pod_name"],
                               "delivered_at": b["delivered_at"], "fail_reason": b["fail_reason"]}
-            rider = q("SELECT name, vehicle FROM riders WHERE id=?", (b["rider_id"],), one=True) if b["rider_id"] else None
+            rider = q("SELECT name, vehicle, vehicle_no FROM riders WHERE id=?", (b["rider_id"],), one=True) \
+                if b["rider_id"] else None
             mo["rider"] = rider
-            if role == "patient" and b["status"] not in ("DELIVERED", "RETURNED", "CANCELLED"):
+            if b["status"] not in ("DELIVERED", "RETURNED", "CANCELLED", "FAILED"):
                 mo["otp"] = b["pod_otp"]
+            mo["at_shop"] = b["status"] in ("ASSIGNED", "EN_ROUTE", "ARRIVED") and bool(b["rider_id"])
+            mo["finding_rider"] = b["status"] in ("BOOKED", "OFFERED")
     if role != "patient":
         mo.pop("rp_order", None)
     mo["saved"] = int(round(sum((i["orig"]["price"] - i["price"]) * i["qty"] for i in mo["items"] if i.get("orig"))))
@@ -248,6 +251,7 @@ def _confirm(mo):
     items = jl(mo["items"])
     cod = mo["total"] if mo["pay_method"] == "cod" else 0
     within = 120
+    otp = code4()   # the order OTP: the rider tells it at the shop, the shop enters it to hand over
     rec = dict(code=next_code(), type="delivery", subtype="patient", vehicle="Bike", dist_id=d["id"],
                user_id=mo["user_id"], patient_name=mo["patient_name"], zone_id=mo["zone_id"],
                items=json.dumps([{"name": i["name"], "qty": i["qty"], "batch": "", "expiry": "",
@@ -256,7 +260,7 @@ def _confirm(mo):
                invoice_no=mo["code"], invoice_value=mo["subtotal"], cod_amount=cod,
                delivery_fee=mo["delivery_fee"] if cod else 0, slot_date=today_ist().isoformat(),
                slot="Within 2 h", tests="[]", amount=0, status="BOOKED", pay_method="cod" if cod else "prepaid",
-               pay_status="billed", contact_main=mo["phone"], pod_otp=code4(), handover_otp=code4(),
+               pay_status="billed", contact_main=mo["phone"], pod_otp=otp, handover_otp=otp,
                track_token=token(), created=now(), updated=now(), sla_deadline=now() + within * 60,
                notes=f"Patient medicine order {mo['code']}", med_order_id=mo["id"],
                pickup_name=d["name"], addr=d["address"], lat=d["lat"], lng=d["lng"],
@@ -269,10 +273,10 @@ def _confirm(mo):
     from .v5 import close_siblings
     close_siblings(mo)
     b = get_b(bid)
-    notify_role("distributor", "Patient approved the quote", f"{mo['code']}: pack the order; a rider is on the way "
-                                                             f"({b['code']})", "#/dist/meds", dist_id=d["id"],
-                email=True)
-    msg = (f"{mo['code']} is confirmed. Share OTP {b['pod_otp']} with the rider at delivery."
+    notify_role("distributor", "Patient approved the quote", f"{mo['code']}: pack the order. Order OTP {otp}: the "
+                                                             f"rider tells you this code; enter it when you hand over.",
+                "#/dist/meds", dist_id=d["id"], email=True)
+    msg = (f"{mo['code']} is confirmed. Order OTP {otp}: the rider uses it to collect your medicines from the shop."
            + (f" Pay {rupee(cod)} in cash or UPI to the rider." if cod else ""))
     notify(mo["user_id"], "Medicine order confirmed", msg, "#/p/meds", sms_phone=mo["phone"], kind="delivery_otp")
     to = user_email(mo["user_id"])
@@ -282,15 +286,15 @@ def _confirm(mo):
                             f"<td style='padding:6px 0;text-align:right'>{E.esc(rupee(i['qty'] * i['price']))}</td></tr>"
                             for i in items)
         body = (E.para(f"Your order from <b>{E.esc(d['name'])}</b> is confirmed and a rider will bring it within about "
-                       f"2 hours. Share this OTP with the rider at delivery:")
-                + E.code_box(b["pod_otp"])
+                       f"2 hours. This is your order OTP; the rider tells it at the shop to collect your medicines:")
+                + E.code_box(otp)
                 + f"<table role='presentation' width='100%' style='font-size:14px;margin:0 0 14px'>{rows_html}"
                   f"<tr><td style='padding:6px 0;color:#5B6F74'>Delivery</td><td style='text-align:right'>"
                   f"{E.esc(rupee(mo['delivery_fee']))}</td></tr><tr><td style='padding:8px 0'><b>Total</b></td>"
                   f"<td style='text-align:right'><b>{E.esc(rupee(mo['total']))}</b></td></tr></table>"
                 + E.para("Cash or UPI to the rider at delivery." if cod else "Paid online. Thank you.", muted=True)
                 + E.button("Track delivery", track_url(b)))
-        E.send(to, f"Order confirmed · {mo['code']} · OTP {b['pod_otp']}", "Your medicines are on the way", body,
+        E.send(to, f"Order confirmed · {mo['code']} · OTP {otp}", "Your medicines are on the way", body,
                "med_order")
     dispatch({"id": bid})
     return view(q("SELECT * FROM med_orders WHERE id=?", (mo["id"],), one=True))
@@ -317,7 +321,8 @@ def med_progress(b, what):
         except Exception as e:
             print("referral reward error:", repr(e))
     title, text = {
-        "out": ("Medicines out for delivery", f"{mo['code']} has left the pharmacy. Keep OTP {b['pod_otp']} ready."),
+        "out": ("Medicines on the way", f"{mo['code']}: the rider has your medicines and is coming to you. "
+                                        f"Track the rider live in the app."),
         "delivered": ("Medicines delivered", f"{mo['code']} was delivered. Thank you for ordering with "
                                              f"{C.BRAND['name']}."),
         "failed": ("Delivery attempt failed", f"{mo['code']}: {b.get('fail_reason') or 'the rider could not deliver'}."
@@ -543,3 +548,33 @@ async def admin_move(oid: int, req: Request, u=Depends(auth)):
     notify_role("distributor", "New medicine order", f"{mo['code']} was moved to you by operations", "#/dist/meds",
                 dist_id=did, email=True)
     return {"ok": True}
+
+
+@router.post("/api/dist/meds/{oid}/handover")
+async def shop_handover(oid: int, req: Request, u=Depends(auth)):
+    """The shop hands the medicines to the rider: the rider tells the order OTP and the shop enters it. Delivery and
+    live tracking start from here."""
+    need(u, "distributor")
+    mo = q("SELECT * FROM med_orders WHERE id=?", (oid,), one=True)
+    if not mo or mo["dist_id"] != u.get("dist_id"):
+        raise HTTPException(404, "Order not found")
+    b = get_b(mo["booking_id"]) if mo.get("booking_id") else None
+    if not b or b["status"] in ("BOOKED", "OFFERED") or not b["rider_id"]:
+        raise HTTPException(400, "No rider has taken this order yet. You will be told when one is on the way.")
+    if b["status"] not in ("ASSIGNED", "EN_ROUTE", "ARRIVED"):
+        raise HTTPException(400, "This order is already with the rider")
+    body = await req.json()
+    if str(body.get("otp", "")).strip() != (b["handover_otp"] or ""):
+        event(b["id"], "distributor", "Order OTP from the rider did not match at the shop")
+        raise HTTPException(400, "The OTP does not match. Ask the rider to read it from the job screen again.")
+    r = q("SELECT * FROM riders WHERE id=?", (b["rider_id"],), one=True)
+    from .common import upd
+    upd(b["id"], status="OUT_FOR_DELIVERY", tubes=1, collected_at=now())
+    x("UPDATE riders SET status='busy' WHERE id=?", (b["rider_id"],))
+    event(b["id"], "distributor", f"{u['name']} checked the order OTP and handed the medicines to {r['name'] if r else 'the rider'}"
+                                  f"{'; cold box packed' if b['cold_chain'] else ''}. Out for delivery")
+    from .common import notify_rider
+    notify_rider(b["rider_id"], "Medicines handed over", f"{b['code']}: deliver to {b['drop_name']}, {b['drop_addr'] or ''}",
+                 f"#/r/j/{b['id']}")
+    med_progress(get_b(b["id"]), "out")
+    return view(q("SELECT * FROM med_orders WHERE id=?", (oid,), one=True), "distributor")

@@ -313,18 +313,23 @@ def test_patient_medicine_order_end_to_end():
     bid = a["booking_id"]
     b = call("GET", f"/api/bookings/{bid}", ADMIN)
     assert b["cod_amount"] == q["total"] and b["subtype"] == "patient"
-    # a logistics rider picks it up at the pharmacy and delivers with the OTP the patient received
+    # 19 Dec: one order OTP. The shop sees it too; before a rider takes the job, there is nothing to hand over
+    shop_view = next(o for o in call("GET", "/api/dist/meds", PHARMACY)["orders"] if o["id"] == mo["id"])
+    assert shop_view["otp"] == a["otp"] and not shop_view["at_shop"]
+    assert "No rider" in call("POST", f"/api/dist/meds/{mo['id']}/handover", PHARMACY, ok=False, json={"otp": a["otp"]})["error"]
     call("POST", f"/api/admin/bookings/{bid}/assign", ADMIN, json={"rider_id": 6})   # Sunil, logistics rider
     rider = SUNIL
-    call("POST", f"/api/jobs/{bid}/action", rider, json={"action": "start_trip"})
-    wait_until(lambda: call("GET", f"/api/bookings/{bid}", rider)["rider"]["dist_km"] < 0.1, 120)
-    call("POST", f"/api/jobs/{bid}/action", rider, json={"action": "arrive"})
-    call("POST", f"/api/jobs/{bid}/action", rider, json={"action": "pickup", "packages": 1})
+    job = call("GET", f"/api/bookings/{bid}", rider)
+    assert job["order_otp"] == a["otp"] and "pod_otp" not in job        # the rider reads the same OTP at the shop
+    # the rider cannot mark the pickup himself; the shop enters the OTP the rider tells
+    assert "shop confirms" in call("POST", f"/api/jobs/{bid}/action", rider, ok=False, json={"action": "pickup", "packages": 1})["error"]
+    assert "does not match" in call("POST", f"/api/dist/meds/{mo['id']}/handover", PHARMACY, ok=False, json={"otp": "0000"})["error"]
+    h = call("POST", f"/api/dist/meds/{mo['id']}/handover", PHARMACY, json={"otp": a["otp"]})
+    assert h["status"] == "OUT_FOR_DELIVERY" and h["track_url"]
     assert call("GET", f"/api/patient/meds/{mo['id']}", PATIENT)["status"] == "OUT_FOR_DELIVERY"
-    wait_until(lambda: call("GET", f"/api/bookings/{bid}", rider)["rider"].get("dist_km", 9) < 0.1, 120)
-    call("POST", f"/api/jobs/{bid}/action", rider, json={"action": "arrive_drop"})
-    j = call("POST", f"/api/jobs/{bid}/action", rider, json={"action": "deliver", "otp": a["otp"], "receiver": "Ankit",
-                                                             "cod_collected": True})
+    assert "order_otp" not in call("GET", f"/api/bookings/{bid}", rider)
+    # at the door: delivered with the receiver's name (and COD), no second code
+    j = call("POST", f"/api/jobs/{bid}/action", rider, json={"action": "deliver", "receiver": "Ankit", "cod_collected": True})
     assert j["status"] == "DELIVERED"
     got = call("GET", f"/api/patient/meds/{mo['id']}", PATIENT)
     assert got["status"] == "DELIVERED" and got["pay_status"] == "paid"
