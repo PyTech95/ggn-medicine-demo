@@ -447,3 +447,22 @@ a.bcard { text-decoration: none; color: inherit; display: flex; }
 .otp-chip b { letter-spacing: 2px; }
 .d-user .row { flex-wrap: wrap; row-gap: 6px; } .d-user .btn.sm { white-space: nowrap; }
 .d-user .btn.plain { color: #DCEFF2; text-decoration: underline; text-underline-offset: 3px; padding-left: 4px; padding-right: 4px; }
+
+/* ---------------------------------------------------------------- v9: field visits */
+.day-card { border-left: 4px solid #15936B; }
+.stat-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; text-align: center; }
+.stat-row b { display: block; font-size: 17px; color: #0F3562; } .stat-row span { font-size: 11.5px; color: #5B7075; }
+.card.place.off { opacity: .75; background: #F7F8F8; }
+.warn-t { color: #B45309; font-weight: 600; }
+.thumbs { display: flex; flex-wrap: wrap; gap: 8px; }
+.thumbs img { width: 86px; height: 86px; object-fit: cover; border-radius: 10px; border: 1px solid #E1EAEA; display: block; }
+.thumb-ph { width: 86px; height: 86px; border-radius: 10px; background: #EEF3F3; color: #5B7075; font-size: 11px; display: grid; place-items: center; text-align: center; padding: 6px; }
+.field-grid { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 900px) { .field-grid { grid-template-columns: minmax(0, 1fr); } }
+.fperson { all: unset; box-sizing: border-box; display: block; width: 100%; padding: 10px 12px; border-radius: 10px; cursor: pointer; border: 1px solid transparent; }
+.fperson b { display: block; font-size: 14.5px; } .fperson span { display: block; font-size: 12px; color: #5B7075; }
+.fperson:hover { background: #F2F7F7; } .fperson.on { background: #E8F2F4; border-color: #9CC9C2; }
+.fperson:focus-visible { outline: 3px solid #F2B705; }
+.selfie { width: 72px; height: 72px; object-fit: cover; border-radius: 50%; border: 3px solid #E8F2F4; }
+.pick-list { max-height: 46vh; overflow-y: auto; margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.btn.red { background: #D64545; border-color: #D64545; color: #fff; }

@@ -1,6 +1,6 @@
 'use strict';
 /* Super Admin panel */
-const ADMIN_TABS_ALL = [['live', 'Live operations'], ['zones', 'Zones and riders plan'], ['bookings', 'Bookings'], ['meds', 'Medicine orders'], ['riders', 'Riders'], ['partners', 'Labs and partners'], ['signups', 'Sign-ups'], ['support', 'Support'], ['consults', 'Doctor calls'],
+const ADMIN_TABS_ALL = [['live', 'Live operations'], ['zones', 'Zones and riders plan'], ['bookings', 'Bookings'], ['meds', 'Medicine orders'], ['riders', 'Riders'], ['field', 'Field visits'], ['partners', 'Labs and partners'], ['signups', 'Sign-ups'], ['support', 'Support'], ['consults', 'Doctor calls'],
   ['finance', 'Finance'], ['plans', 'Partner plans'], ['coupons', 'Coupons'], ['analytics', 'Analytics'], ['insights', 'Insights'], ['staff', 'Staff and logs'], ['hr', 'Staff payroll'], ['website', 'Website'], ['settings', 'Settings']];
 const isSuper = () => S.user && S.user.staff_role === 'super';
 const adminTabs = () => ADMIN_TABS_ALL.filter(([k]) => isSuper() || !['settings', 'staff', 'hr', 'website'].includes(k));
@@ -56,7 +56,7 @@ async function adminPage(tab = 'live') {
   refreshBell();
   ({ live: adminLive, zones: adminZones, bookings: adminBookings, riders: adminRiders, partners: adminPartners, finance: adminFinance, coupons: adminCoupons,
     analytics: adminAnalytics, staff: adminStaff, settings: adminSettings, support: adminSupport, meds: adminMeds, consults: adminConsults,
-    plans: adminPlans, insights: adminInsights, hr: adminHR, signups: adminSignups, website: adminWebsite })[tab]();
+    plans: adminPlans, insights: adminInsights, hr: adminHR, signups: adminSignups, website: adminWebsite, field: adminField })[tab]();
 }
 
 /* ------------------------------------------------------------ live operations */

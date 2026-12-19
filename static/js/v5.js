@@ -151,7 +151,7 @@ async function clinicPage(tab = '') {
       <td class="nowrap">${p.track_url ? `<a class="btn sm plain" href="${esc(p.track_url)}" target="_blank" rel="noopener">Track</a>` : ''}${['BOOKED', 'OFFERED', 'ASSIGNED', 'CONFIRMED'].includes(p.status) ? ` <button class="btn sm ghost" onclick="clinicCancel(${p.id})">Cancel</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">None yet.</td></tr>'}</tbody></table></div>`;
     if (tab === 'history') { $('#cln').innerHTML = `<div class="d-head"><div><h1>Pickups</h1><div class="muted">${d.month.n} pickups and ${d.month.boxes} boxes in the last 30 days</div></div></div><div class="panel">${rows(d.pickups)}</div>`; return; }
     if ($('#clform')) { $('#clopen').innerHTML = rows(open); return; }
-    $('#cln').innerHTML = `<div class="d-head"><div><h1>${esc(c.name)}</h1><div class="muted">${esc(c.sector)}${c.chain ? ' · ' + esc(c.chain) + ' network' : ''}${d.plan.expired ? ' · plan ended' : d.plan.due_soon ? ' · plan ends soon' : ''}</div></div></div>
+    $('#cln').innerHTML = `${d.loc_set ? '' : `<div class="note amber loc-ask"><b>Share your clinic's location.</b> Riders use it to find you. Tap this while you are at the clinic. <button class="btn sm" onclick="clinicShareLoc('${esc(d.loc_path)}')">Share this location</button></div>`}<div class="d-head"><div><h1>${esc(c.name)}</h1><div class="muted">${esc(c.sector)}${c.chain ? ' · ' + esc(c.chain) + ' network' : ''}${d.plan.expired ? ' · plan ended' : d.plan.due_soon ? ' · plan ends soon' : ''}</div></div></div>
       <div class="grid2"><div class="panel"><div class="ph">Samples ready? Call a rider</div><form class="pb" id="clform" onsubmit="event.preventDefault();clinicPickup()">
         <label class="f">Send to</label><div class="col">${d.labs.map(l => `<label class="chk ${l.id === c.default_lab_id ? 'on' : ''}"><input type="radio" name="clab" value="${l.id}" ${l.id === (c.default_lab_id || d.labs[0].id) ? 'checked' : ''} onchange="$$('#clform .chk').forEach(x=>x.classList.toggle('on', x.contains(this)))">
           <div class="grow"><div class="row"><b>${esc(l.name)}</b>${l.id === c.default_lab_id ? '<span class="pill teal">Usual lab</span>' : ''}</div><div class="tiny muted">${l.km} km${l.rating ? ' · ★ ' + l.rating : ''}${l.chain ? ' · ' + esc(l.chain) : ''}</div></div></label>`).join('') || '<div class="note small">No lab is open to your clinic yet. Call support.</div>'}</div>
@@ -475,7 +475,10 @@ async function labClinics() {
   const d = await api('GET', '/api/lab/clinics').catch(e => { toast(e.message, 'err'); return null; });
   if (!d || !$('#lab')) return;
   const B = BRAND();
-  el.innerHTML = `<div class="d-head"><div><h1>My clinics</h1><div class="muted">Clinics that send their samples to ${esc(d.lab.name)}. Add them here; ${esc(B.name)} activates each one and gives it a login.</div></div></div>
+  const jl = await api('GET', '/api/lab/join-link').catch(() => null);
+  if (jl && jl.link.startsWith('/')) jl.link = location.origin + jl.link;
+  el.innerHTML = `${jl ? `<div class="panel mb join-card"><div class="pb"><b>Form for your clinics</b><p class="small muted">Send this link to your clinics on WhatsApp. They fill it in at the clinic with their location; we activate them and send their login.</p>
+      <div class="row gap"><input class="in grow" value="${esc(jl.link)}" readonly onclick="this.select()" aria-label="Form link"><a class="btn green" href="https://wa.me/?text=${encodeURIComponent(`Please join ${B.name} with ${jl.lab} for sample pickups. Open this at your clinic and fill it in: ${jl.link}`)}" target="_blank" rel="noopener">Share on WhatsApp</a></div></div></div>` : ''}<div class="d-head"><div><h1>My clinics</h1><div class="muted">Clinics that send their samples to ${esc(d.lab.name)}. Add them here; ${esc(B.name)} activates each one and gives it a login.</div></div></div>
     <div class="panel"><div class="scroll-x"><table class="tbl"><thead><tr><th>Clinic</th><th>Status</th><th>Location</th><th>Last 30 days</th><th></th></tr></thead><tbody>
       ${d.clinics.map(c => `<tr><td><b>${esc(c.name)}</b><div class="tiny muted">${esc(c.phone || '')}${c.doctor ? ' · ' + esc(c.doctor) : ''}</div></td>
         <td>${c.status === 'pending' ? '<span class="pill amber">Waiting for activation</span>' : '<span class="pill green">Active</span>'}${c.login ? `<div class="tiny muted">Login ${esc(c.login.phone)}</div>` : ''}</td>
@@ -489,7 +492,7 @@ async function labClinics() {
       <label class="f" for="lcm">Google Maps link (optional)</label><input class="in" id="lcm" placeholder="Paste a maps link, or send the location link later">
       <button class="btn mt">Add clinic</button></form></div>
     <div class="panel"><div class="ph">Add many at once</div><form class="pb" onsubmit="event.preventDefault();labAddBulk()">
-      <label class="f" for="lcb">One clinic per line: name, mobile, address, maps link (address and link optional)</label>
+      <label class="f" for="lcb">One clinic per line: name, mobile, address, maps link. You can also paste a WhatsApp message or location: anything else reaches our team as a note.</label>
       <textarea class="in" id="lcb" rows="7" placeholder="Arora Clinic, 9811111111, SCO 12 Sector 31&#10;City Care, 9822222222, DLF Phase 3, https://maps.google.com/?q=28.49,77.09"></textarea>
       <button class="btn mt">Add all</button><div id="lcbr" class="small mt"></div></form></div></div>`;
 }
@@ -499,9 +502,10 @@ async function labAddClinic() {
 async function labAddBulk() {
   const r = await act(() => api('POST', '/api/lab/clinics', { bulk: $('#lcb').value }));
   if (!r) return;
-  toast(`${r.added} clinic(s) added`);
+  toast(`${r.added} clinic(s) added${r.noted ? `; ${r.noted} line(s) sent to our team as a note` : ''}`);
   await labClinics();
   if (r.errors.length && $('#lcbr')) $('#lcbr').innerHTML = '<b>Not added:</b><br>' + r.errors.map(esc).join('<br>');
+  if (r.noted && $('#lcbr')) $('#lcbr').insertAdjacentHTML('beforeend', `<div class="note small mt">${r.noted} line(s) did not look like “name, mobile”, so our team got them as a note and will add those clinics.</div>`);
 }
 async function recipientLoc(id) {
   const r = await act(() => api('GET', `/api/dist/recipients/${id}/loc-link`)); if (!r) return;
@@ -530,4 +534,14 @@ function nextShopButtons(id) {
 async function autoNext(id) {
   const r = await act(() => api('POST', `/api/patient/meds/${id}/auto-next`));
   if (r) { toast(`Sent to ${r.shop}`); patientMeds(); }
+}
+
+// a clinic shares its own location from the app (the same as the location link)
+function clinicShareLoc(path) {
+  if (!navigator.geolocation) return toast('This phone cannot share a location', 'err');
+  toast('Finding your location…');
+  navigator.geolocation.getCurrentPosition(async p => {
+    const r = await act(() => api('POST', '/' + path.replace(/^\/+/, ''), { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }), 'Location saved. Thank you!');
+    if (r) route();
+  }, () => toast('Location is off. Allow location and try again.', 'err'), { enableHighAccuracy: true, timeout: 15000 });
 }

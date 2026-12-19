@@ -40,9 +40,55 @@ final class AppLock {
         return LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: &e)
     }
 
+    // Work lock for riders (set by the web app when they start their day): the app asks for Face ID / Touch ID /
+    // passcode when opened, after it was away for this many minutes, or after this many minutes without a touch.
+    static let minutesKey = "lock_minutes"
+    var policyMinutes: Int {
+        get { UserDefaults.standard.integer(forKey: Self.minutesKey) }
+        set { UserDefaults.standard.set(max(0, min(newValue, 240)), forKey: Self.minutesKey) }
+    }
+    private var awaySince: Date?
+    private var lastActive = Date()
+    private var idleTimer: Timer?
+
+    func noteActive() { lastActive = Date() }
+
+    func setPolicy(minutes: Int) {
+        policyMinutes = minutes
+        lastActive = Date()
+        idleTimer?.invalidate()
+        idleTimer = nil
+        guard minutes > 0 else { return }
+        idleTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.checkIdle() }
+    }
+
+    private func checkIdle() {
+        guard policyMinutes > 0, lockWindow == nil, UIApplication.shared.applicationState == .active,
+              Date().timeIntervalSince(lastActive) >= Double(policyMinutes * 60) else { return }
+        lock(force: true)
+        unlockIfNeeded()
+    }
+
+    /// The app went to the background.
+    func wentAway() {
+        awaySince = Date()
+        lock()
+    }
+
+    /// The app is back in front: lock if it was away long enough under the work lock, then ask to unlock.
+    func cameBack() {
+        if policyMinutes > 0, let a = awaySince, Date().timeIntervalSince(a) >= Double(policyMinutes * 60) {
+            lock(force: true)
+        }
+        awaySince = nil
+        lastActive = Date()
+        if policyMinutes > 0 && idleTimer == nil { setPolicy(minutes: policyMinutes) }
+        unlockIfNeeded()
+    }
+
     /// Covers the app until the person unlocks it.
-    func lock() {
-        guard enabled, Self.available, lockWindow == nil else { return }
+    func lock(force: Bool = false) {
+        guard enabled || force, Self.available, lockWindow == nil else { return }
         let w = UIWindow(frame: UIScreen.main.bounds)
         w.windowLevel = .alert + 1
         w.rootViewController = LockViewController()

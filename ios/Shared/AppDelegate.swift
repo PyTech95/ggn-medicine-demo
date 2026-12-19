@@ -19,7 +19,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         w.rootViewController = web
         w.makeKeyAndVisible()
         window = w
-        AppLock.shared.lock()
+        AppLock.shared.lock(force: AppLock.shared.policyMinutes > 0)   // riders on the work lock unlock to start
 
         if let item = launchOptions?[.shortcutItem] as? UIApplicationShortcutItem, let route = Self.route(of: item) {
             web.open(route: route)
@@ -29,11 +29,11 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
     }
 
     func applicationDidEnterBackground(_ application: UIApplication) {
-        AppLock.shared.lock()       // also hides reports in the app switcher
+        AppLock.shared.wentAway()   // locks now if the person turned the lock on; also hides reports in the app switcher
     }
 
     func applicationDidBecomeActive(_ application: UIApplication) {
-        AppLock.shared.unlockIfNeeded()
+        AppLock.shared.cameBack()
     }
 
     // MARK: home-screen quick actions (press and hold the app icon)

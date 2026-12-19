@@ -3,7 +3,7 @@
 
 function riderNav(on) {
   const a = (h, i, l, k) => `<a href="${h}" class="${k === on ? 'on' : ''}"><span class="i" aria-hidden="true">${i}</span>${l}</a>`;
-  return `<nav class="m-nav">${a('#/r', '☰', 'Jobs', 'jobs')}${a('#/r/earnings', '₹', 'Earnings', 'earn')}${a('#/r/help', '?', 'Help', 'help')}${APP || !(S.cfg && S.cfg.demo) ? '' : '<a href="#/"><span class="i">⇄</span>Demo</a>'}</nav>`;
+  return `<nav class="m-nav">${a('#/r', '☰', 'Jobs', 'jobs')}${a('#/r/visits', '⌖', 'Visits', 'visits')}${a('#/r/earnings', '₹', 'Earnings', 'earn')}${a('#/r/help', '?', 'Help', 'help')}${APP || !(S.cfg && S.cfg.demo) ? '' : '<a href="#/"><span class="i">⇄</span>Demo</a>'}</nav>`;
 }
 const sosBtn = '<button class="sos" onclick="sos()">SOS</button>';
 function jobLine(j) {

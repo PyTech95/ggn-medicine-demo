@@ -514,3 +514,9 @@ p { margin: 0 0 1em; }
 .inv-stores .btn { min-height: 54px; padding: 0 24px; }
 .inv-web { margin-top: 22px; color: rgba(255,255,255,.8); }
 .invite .inv-web a { color: #fff; }
+
+/* clinic sign-up through a lab: swansetu.com/join/clinic/... */
+.join .jform { display: flex; flex-direction: column; gap: 6px; max-width: 520px; margin-top: 20px; }
+.join .jform label { font-weight: 700; margin-top: 10px; }
+.join .jform input { min-height: 48px; border: 1.5px solid var(--line); border-radius: 12px; padding: 0 12px; font: inherit; }
+.join .jform .btn { margin-top: 14px; align-self: flex-start; }

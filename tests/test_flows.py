@@ -731,3 +731,83 @@ def test_v8_calls_profiles_invite():
     assert requests.get(B + "/api/ref/NOPE99").status_code == 404
     page = requests.get(B + "/r/ANKIT250").text
     assert "ANKIT250" in page and "referrer=ref%3DANKIT250" in page and "apps.apple.com" in page
+
+
+def test_v9_field_visits():
+    """Field visits: day start with a selfie, find or add a place, check in, front photo, notes, contact, outcome;
+    the 5-day rule across people; Admin's day view with route and stats; a check visit by another rider."""
+    jpg = ("s.jpg", b"\xff\xd8\xff selfie", "image/jpeg")
+    f = call("GET", "/api/rider/field", DEEPAK)
+    assert f["day"] and f["stats"]["day"] is None
+    h = {"Authorization": "Bearer " + login(DEEPAK)}
+    assert requests.post(B + "/api/rider/day/start", headers=h, data={"lat": "28.444", "lng": "77.065"}).status_code == 400
+    assert requests.post(B + "/api/rider/day/start", headers=h, data={"lat": "28.444", "lng": "77.065"}, files={"selfie": jpg}).ok
+    assert call("GET", "/api/rider/field", DEEPAK)["stats"]["day"]["start_ts"]
+    # the demo places: Modern Diagnostics was visited today by the demo rider, so nobody else can visit it now
+    modern = next(p for p in call("GET", "/api/places", DEEPAK, params={"text": "modern"})["places"] if p["name"] == "Modern Diagnostics")
+    assert modern["blocked"] and modern["last_visit"]["by"]
+    assert "was visited on" in call("POST", "/api/rider/visits", DEEPAK, ok=False, json={"place_id": modern["id"]})["error"]
+    # a new place, then the visit itself
+    p = call("POST", "/api/places", DEEPAK, json={"name": "Test Path Lab", "kind": "lab", "lat": 28.4401, "lng": 77.0602,
+                                                    "address": "SCO 9, Sector 46"})
+    v = call("POST", "/api/rider/visits", DEEPAK, json={"place_id": p["id"]})
+    assert v["status"] == "planned"
+    assert "Check in" in call("POST", f"/api/rider/visits/{v['id']}/done", DEEPAK, ok=False, json={})["error"]
+    call("POST", f"/api/rider/visits/{v['id']}/start", DEEPAK)
+    call("POST", f"/api/rider/visits/{v['id']}/checkin", DEEPAK, json={"lat": 28.4402, "lng": 77.0603})
+    assert "front" in call("POST", f"/api/rider/visits/{v['id']}/done", DEEPAK, ok=False, json={"contact_name": "X", "notes": "y", "outcome": "interested"})["error"]
+    assert requests.post(B + f"/api/rider/visits/{v['id']}/photo", headers=h, data={"kind": "front"}, files={"file": jpg}).ok
+    assert requests.post(B + f"/api/rider/visits/{v['id']}/voice", headers=h, files={"file": ("v.webm", b"\x1aE\xdf\xa3 voice", "audio/webm")}).ok
+    assert "name of the person" in call("POST", f"/api/rider/visits/{v['id']}/done", DEEPAK, ok=False, json={"outcome": "interested"})["error"]
+    d = call("POST", f"/api/rider/visits/{v['id']}/done", DEEPAK, json={"contact_name": "Dr. Sharma", "contact_phone": "9812345678",
+                                                                    "notes": "Wants home collection rates", "outcome": "interested"})
+    assert d["status"] == "done" and d["voice_url"] and d["photos"][0]["kind"] == "front"
+    # another rider sees who visited and cannot visit for 5 days
+    seen = next(x for x in call("GET", "/api/places", SUNIL, params={"text": "test path"})["places"] if x["id"] == p["id"])
+    assert seen["blocked"] and seen["last_visit"]["by"]
+    assert call("POST", "/api/rider/visits", SUNIL, ok=False, json={"place_id": p["id"]})["error"]
+    # the route: phone locations become the day's trail
+    for la, ln in ((28.4446, 77.0653), (28.4421, 77.0630), (28.4402, 77.0603)):
+        call("POST", "/api/rider/location", DEEPAK, json={"lat": la, "lng": ln, "accuracy": 10})
+    riders = call("GET", "/api/admin/riders", ADMIN)["riders"]
+    deepak = next(r for r in riders if r["phone"] == DEEPAK)
+    sunil = next(r for r in riders if r["phone"] == SUNIL)
+    day = call("GET", "/api/admin/field", ADMIN)
+    me = next(r for r in day["riders"] if r["id"] == deepak["id"])
+    assert me["stats"]["visits_done"] >= 1 and me["stats"]["day"]
+    det = call("GET", f"/api/admin/field/{deepak['id']}", ADMIN)
+    assert any(x["place"]["name"] == "Test Path Lab" and x["contact_phone"] == "9812345678" for x in det["visits"])
+    assert det["trail"] and det["route_url"].startswith("https://www.google.com/maps/dir/")
+    # Admin assigns visits, and a check of Deepak's day to Sunil
+    a = call("POST", "/api/admin/field/assign", ADMIN, json={"rider_id": deepak["id"], "day": day["day"], "place_ids": [modern["id"]]})
+    assert a["made"] == 1
+    chk = call("POST", "/api/admin/field/assign", ADMIN, json={"rider_id": sunil["id"], "day": day["day"],
+                                                               "verify_rider_id": deepak["id"], "verify_day": day["day"]})
+    assert chk["made"] >= 1
+    cv = next(x for x in call("GET", "/api/rider/field", SUNIL)["visits"] if x["kind"] == "verification")
+    full = call("GET", f"/api/rider/visits/{cv['id']}", SUNIL)
+    assert full["verifies"]["contact_name"]
+    call("POST", f"/api/rider/visits/{cv['id']}/checkin", SUNIL, json={"lat": full["place"]["lat"], "lng": full["place"]["lng"]})
+    hs = {"Authorization": "Bearer " + login(SUNIL)}
+    requests.post(B + f"/api/rider/visits/{cv['id']}/photo", headers=hs, data={"kind": "front"}, files={"file": jpg})
+    call("POST", f"/api/rider/visits/{cv['id']}/done", SUNIL, json={"contact_name": "Reception", "notes": "Nobody remembers",
+                                                                 "verify_result": "not_met"})
+    assert any("Visit check" in n["title"] for n in call("GET", "/api/notifications", ADMIN)["items"])
+
+
+def test_v9_clinics_join_through_their_lab():
+    """A lab shares a form link; a clinic fills it in at the clinic with its location; free text reaches Admin."""
+    j = call("GET", "/api/lab/join-link", LAB)
+    path = j["link"] if j["link"].startswith("/") else "/" + j["link"].split("://", 1)[1].split("/", 1)[1]
+    assert requests.get(B + path).status_code == 200 and "Join" in requests.get(B + path).text
+    assert requests.post(B + path.replace(path.rsplit(".", 1)[-1], "bad"), json={}).status_code == 404
+    r = requests.post(B + path, json={"name": "Arora Child Clinic", "phone": "9876500011", "doctor": "Dr. Arora",
+                                      "address": "SCO 22, Sector 31", "lat": 28.4505, "lng": 77.0475})
+    assert r.ok, r.text
+    mine = call("GET", "/api/lab/clinics", LAB)["clinics"]
+    c = next(x for x in mine if x["name"] == "Arora Child Clinic")
+    assert c["status"] == "pending" and c["loc_set"]
+    n = call("POST", "/api/lab/clinics", LAB, json={"bulk": "City Care, 9822233344, DLF Phase 3\n"
+                                                            "Forwarded: Dr Mehta clinic near Galleria, location https://maps.google.com/?q=28.4677,77.0817"})
+    assert n["added"] == 1 and n["noted"] == 1
+    assert any("Note from" in x["title"] for x in call("GET", "/api/notifications", ADMIN)["items"])

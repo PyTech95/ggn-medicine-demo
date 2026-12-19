@@ -4,7 +4,15 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
+import android.app.KeyguardManager;
 import android.content.SharedPreferences;
+import android.hardware.biometrics.BiometricPrompt;
+import android.os.CancellationSignal;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.MotionEvent;
+import android.webkit.JavascriptInterface;
+import android.widget.Button;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -50,6 +58,7 @@ public class MainActivity extends Activity {
     private static final int REQ_LOCATION = 102;
     private static final int REQ_CAMERA = 103;
     private static final int REQ_MEDIA = 104;
+    private static final int REQ_UNLOCK = 105;
 
     private WebView web;
     private View loading;
@@ -64,6 +73,12 @@ public class MainActivity extends Activity {
     private PermissionRequest pendingMediaRequest;
     private String pendingRef;     // invite code from the Play Store link, passed to the web app once
     private boolean pageReady;
+    // work lock for riders: face, fingerprint or the phone's PIN after some minutes away or idle
+    private View lockView;
+    private long awaySince;
+    private long lastActive = System.currentTimeMillis();
+    private boolean unlocking;
+    private final Handler handler = new Handler(Looper.getMainLooper());
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -124,6 +139,7 @@ public class MainActivity extends Activity {
         s.setUseWideViewPort(true);
         s.setUserAgentString(s.getUserAgentString() + " SwansetuApp/3.2 calls/1");
 
+        web.addJavascriptInterface(new NativeBridge(), "SwansetuAndroid");
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
@@ -146,6 +162,10 @@ public class MainActivity extends Activity {
                 loading.setVisibility(View.GONE);
                 pageReady = true;
                 passRef();
+                if (sameSite(Uri.parse(url).getHost())) {
+                    view.evaluateJavascript("window.SwansetuNative=window.SwansetuNative||{platform:'android',"
+                            + "setLock:function(m){SwansetuAndroid.setLock(Number(m||0))},active:function(){SwansetuAndroid.active()}};", null);
+                }
             }
 
             @Override
@@ -234,6 +254,10 @@ public class MainActivity extends Activity {
             web.loadUrl(startUrl);
         }
         readInstallReferrer();
+        if (lockMinutes() > 0) {
+            showLock();   // riders on the work lock unlock to start
+        }
+        handler.postDelayed(idleCheck, 30000);
         // Ask once up front so QR scanning and photos work on the first try.
         if (!has(Manifest.permission.CAMERA)) {
             requestPermissions(new String[]{Manifest.permission.CAMERA}, 0);
@@ -261,6 +285,13 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == REQ_UNLOCK) {
+            unlocking = false;
+            if (resultCode == RESULT_OK) {
+                hideLock();
+            }
+            return;
+        }
         if (requestCode == REQ_FILE && fileCallback != null) {
             Uri[] result = null;
             if (resultCode == RESULT_OK) {
@@ -299,6 +330,142 @@ public class MainActivity extends Activity {
                 pendingCameraRequest.deny();
             }
             pendingCameraRequest = null;
+        }
+    }
+
+    // ---------------------------------------------------------------- work lock
+    private int lockMinutes() {
+        return getSharedPreferences("swansetu", MODE_PRIVATE).getInt("lock_minutes", 0);
+    }
+
+    /** Called from the web app: setLock(10) when a rider starts the day, setLock(0) when the day ends. */
+    private final class NativeBridge {
+        @JavascriptInterface
+        public void setLock(int minutes) {
+            int m = Math.max(0, Math.min(minutes, 240));
+            getSharedPreferences("swansetu", MODE_PRIVATE).edit().putInt("lock_minutes", m).apply();
+            lastActive = System.currentTimeMillis();
+        }
+
+        @JavascriptInterface
+        public void active() {
+            lastActive = System.currentTimeMillis();
+        }
+    }
+
+    private final Runnable idleCheck = new Runnable() {
+        @Override
+        public void run() {
+            int m = lockMinutes();
+            if (m > 0 && lockView == null && System.currentTimeMillis() - lastActive >= m * 60000L) {
+                showLock();
+            }
+            handler.postDelayed(this, 30000);
+        }
+    };
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        lastActive = System.currentTimeMillis();
+        return super.dispatchTouchEvent(ev);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        awaySince = System.currentTimeMillis();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        int m = lockMinutes();
+        if (m > 0 && awaySince > 0 && System.currentTimeMillis() - awaySince >= m * 60000L) {
+            showLock();
+        }
+        awaySince = 0;
+        lastActive = System.currentTimeMillis();
+    }
+
+    private void showLock() {
+        if (lockView == null) {
+            LinearLayout box = new LinearLayout(this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setGravity(Gravity.CENTER);
+            box.setBackgroundColor(getColor(R.color.brand));
+            box.setClickable(true);   // nothing behind it can be touched
+            TextView t = new TextView(this);
+            t.setText("Swansetu is locked");
+            t.setTextColor(Color.WHITE);
+            t.setTextSize(22);
+            t.setGravity(Gravity.CENTER);
+            TextView sub = new TextView(this);
+            sub.setText("Unlock with your face, fingerprint or phone PIN to continue your day.");
+            sub.setTextColor(0xCCFFFFFF);
+            sub.setTextSize(15);
+            sub.setGravity(Gravity.CENTER);
+            sub.setPadding(60, 24, 60, 40);
+            Button b = new Button(this);
+            b.setText("Unlock");
+            b.setOnClickListener(v -> askUnlock());
+            box.addView(t);
+            box.addView(sub);
+            box.addView(b);
+            lockView = box;
+            ((FrameLayout) web.getParent()).addView(box, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        askUnlock();
+    }
+
+    private void hideLock() {
+        if (lockView != null) {
+            ((ViewGroup) lockView.getParent()).removeView(lockView);
+            lockView = null;
+        }
+        lastActive = System.currentTimeMillis();
+    }
+
+    private void askUnlock() {
+        if (unlocking) {
+            return;
+        }
+        KeyguardManager km = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+        if (km == null || !km.isDeviceSecure()) {
+            hideLock();   // no face, fingerprint or PIN set on this phone: nothing to check against
+            return;
+        }
+        unlocking = true;
+        if (Build.VERSION.SDK_INT >= 29) {
+            BiometricPrompt.Builder pb = new BiometricPrompt.Builder(this)
+                    .setTitle("Unlock Swansetu")
+                    .setSubtitle("Confirm it is you");
+            if (Build.VERSION.SDK_INT >= 30) {
+                pb.setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK
+                        | android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+            } else {
+                pb.setDeviceCredentialAllowed(true);
+            }
+            pb.build().authenticate(new CancellationSignal(), getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
+                @Override
+                public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
+                    unlocking = false;
+                    hideLock();
+                }
+
+                @Override
+                public void onAuthenticationError(int code, CharSequence msg) {
+                    unlocking = false;   // stays locked; the Unlock button asks again
+                }
+            });
+        } else {
+            Intent i = km.createConfirmDeviceCredentialIntent("Unlock Swansetu", "Confirm it is you");
+            if (i == null) {
+                unlocking = false;
+                hideLock();
+            } else {
+                startActivityForResult(i, REQ_UNLOCK);
+            }
         }
     }
 

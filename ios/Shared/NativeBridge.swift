@@ -22,7 +22,9 @@ final class NativeBridge: NSObject, WKScriptMessageHandler {
         cancel: function (id) { post({ t: 'cancel', id: String(id || '') }); },
         share: function (o) { o = o || {}; post({ t: 'share', title: String(o.title || ''), text: String(o.text || ''),
           url: String(o.url || '') }); },
-        haptic: function (k) { post({ t: 'haptic', k: String(k || 'success') }); }
+        haptic: function (k) { post({ t: 'haptic', k: String(k || 'success') }); },
+        setLock: function (min) { post({ t: 'lock', minutes: Number(min || 0) }); },
+        active: function () { post({ t: 'active' }); }
       };
       if (!navigator.share) {
         try { navigator.share = function (d) { window.SwansetuNative.share(d); return Promise.resolve(); }; } catch (e) {}
@@ -50,6 +52,8 @@ final class NativeBridge: NSObject, WKScriptMessageHandler {
             }
         case "share": share(m)
         case "haptic": Self.haptic(m["k"] as? String)
+        case "lock": AppLock.shared.setPolicy(minutes: (m["minutes"] as? NSNumber)?.intValue ?? 0)
+        case "active": AppLock.shared.noteActive()
         default: break
         }
     }

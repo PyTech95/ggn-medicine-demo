@@ -92,6 +92,9 @@ async def rider_location(req: Request, r=Depends(rider_of)):
     add = d if 0.015 < d < 2.0 and acc < 80 else 0
     x("UPDATE riders SET lat=?, lng=?, km_today=km_today+?, last_update=?, stale=0, gps_mode='device' WHERE id=?",
       (lat, lng, add, now(), r["id"]))
+    if acc < 100:
+        from .v9 import record_point   # the day's route for Admin (field visits)
+        record_point(r["id"], lat, lng, acc)
     return {"ok": True, "km_added": round(add, 3)}
 
 

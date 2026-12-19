@@ -974,7 +974,8 @@ def clinic_home(uc=Depends(clinic_of)):
     month = q("SELECT COUNT(*) AS n, COALESCE(SUM(boxes),0) AS boxes FROM bookings WHERE type='transport' AND "
               "clinic_id=? AND created>=?", (c["id"], t0), one=True)
     return {"user": u, "clinic": c, "labs": clinic_labs(c), "pickups": views, "month": month,
-            "plan": sub_state("clinic", c)}
+            "plan": sub_state("clinic", c), "loc_set": bool(c.get("loc_set")),
+            "loc_path": loc_link("c", c).split("://", 1)[-1].split("/", 1)[-1] if not c.get("loc_set") else ""}
 
 
 @router.post("/api/clinic/default-lab")
@@ -1686,7 +1687,7 @@ async def lab_add_clinics(req: Request, u=Depends(auth)):
     """One clinic, or many pasted as lines: name, mobile, address (optional), Google Maps link (optional)."""
     lab = lab_of_user(u)
     b = await req.json()
-    made, errors = [], []
+    made, errors, notes = [], [], []
     if b.get("bulk"):
         for line in str(b["bulk"]).splitlines()[:300]:
             m = _re.search(r"https?://\S+", line)
@@ -1694,9 +1695,9 @@ async def lab_add_clinics(req: Request, u=Depends(auth)):
             if m:
                 line = line.replace(link, "")
             rest = [p.strip() for p in line.split(",") if p.strip()]
-            if len(rest) < 2:
-                if line.strip():
-                    errors.append(f"{line.strip()[:40]}: needs a name and a mobile number")
+            if len(rest) < 2 or len(digits(rest[1])) != 10:
+                if line.strip() or link:
+                    notes.append((line.strip() + (" " + link if link else "")).strip())
                 continue
             try:
                 made.append(_add_clinic(lab["id"], rest[0], rest[1], ", ".join(rest[2:]), "", link))
@@ -1708,7 +1709,11 @@ async def lab_add_clinics(req: Request, u=Depends(auth)):
     if made:
         notify_role("admin", "Clinics waiting for activation", f"{lab['name']} added {len(made)} clinic(s)",
                     "#/admin/partners", email=True)
-    return {"ok": True, "added": len(made), "errors": errors}
+    if notes:   # free text (a forwarded WhatsApp message, a location, a note): Admin reads it and adds the clinics
+        text = "\n".join(notes)[:3000]
+        x("INSERT INTO alerts(ts,kind,text) VALUES(?,?,?)", (now(), "lab_note", f"{lab['name']}: {text}"))
+        notify_role("admin", f"Note from {lab['name']} about clinics", text[:300], "#/admin/partners", email=True)
+    return {"ok": True, "added": len(made), "errors": errors, "noted": len(notes)}
 
 
 @router.get("/api/admin/pending-clinics")
