@@ -234,6 +234,8 @@ async def approve(oid: int, req: Request, u=Depends(auth)):
             raise HTTPException(400, "Payment could not be verified. If money was deducted it will be refunded.")
         update("med_orders", oid, pay_status="paid", rp_payment=pid, approved_at=now(), updated=now())
     else:
+        if not C.DEMO_MODE:
+            raise HTTPException(400, "Paying in the app is not available yet. Choose cash on delivery.")
         if b.get("result") != "success":
             raise HTTPException(400, "Payment was not completed")
         update("med_orders", oid, pay_method="online", pay_status="paid", approved_at=now(), updated=now())

@@ -885,6 +885,13 @@ def web_app():
     return FileResponse(C.BASE / "static" / "index.html", headers={"Cache-Control": "no-cache"})
 
 
+@router.get("/admin")
+def staff_door():
+    """Staff log in here with ID and password; the same web app opens the Admin pages."""
+    return FileResponse(C.BASE / "static" / "index.html",
+                        headers={"Cache-Control": "no-cache", "X-Robots-Tag": "noindex, nofollow"})
+
+
 @router.get("/sw.js")
 def service_worker():
     return FileResponse(C.BASE / "static" / "sw.js", media_type="application/javascript",

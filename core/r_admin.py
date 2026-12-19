@@ -727,7 +727,7 @@ def approve_refund(bid: int, u=Depends(finance_staff)):
     elif b["pay_method"] == "upi_qr":
         how = "UPI refund to the payer’s account (manual, against UTR " + (b["utr"] or "") + ")"
     else:
-        how = "Refund marked as processed (demo gateway)"
+        how = "Refund marked as processed (demo gateway)" if C.DEMO_MODE else "Refund marked as paid by the team"
     upd(bid, refund_status="refunded", pay_status="refunded")
     event(bid, "admin", f"Refund of {rupee(b['refund_amount'] or b['amount'])} approved · {how}")
     notify_patient(get_b(bid), "refunded", amount=rupee(b["refund_amount"] or b["amount"]))
@@ -984,10 +984,11 @@ async def save_staff(req: Request, u=Depends(superadmin)):
     else:
         if q("SELECT id FROM users WHERE phone=?", (phone,), one=True):
             raise HTTPException(400, "An account with this number already exists")
-        x("INSERT INTO users(role,name,phone,email,title,staff_role,created) VALUES('admin',?,?,?,?,?,?)",
-          (name, phone, email, {"super": "Super Admin", "ops": "Operations", "finance": "Finance"}[role], role, now()))
+        b["id"] = x("INSERT INTO users(role,name,phone,email,title,staff_role,created) VALUES('admin',?,?,?,?,?,?)",
+                    (name, phone, email, {"super": "Super Admin", "ops": "Operations", "finance": "Finance"}[role],
+                     role, now()))
     audit(u, "staff", f"{name} {role}")
-    return {"ok": True}
+    return {"ok": True, "id": int(b["id"])}
 
 
 # ------------------------------------------------------------------ settings

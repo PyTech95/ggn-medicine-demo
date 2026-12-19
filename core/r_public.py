@@ -37,6 +37,7 @@ def config():
         z["corners"] = geo.hex_corners(z["q"], z["r"])
     return {"brand": C.BRAND, "demo": C.DEMO_MODE, "integrations": C.integrations(),
             "razorpay_key": C.RAZORPAY_KEY_ID if I.payments_live() else None,
+            "pay": {"online": I.online_pay_ok(), "upi_qr": I.upi_qr_ok(), "cash": True},
             "areas": q("SELECT * FROM areas ORDER BY name"), "zones": zones,
             "territories": q("SELECT * FROM territories ORDER BY sort"),
             "labs": q("SELECT id, name, sector, address, lat, lng, accreditation FROM labs WHERE active=1"),
@@ -114,6 +115,8 @@ async def r_verify_otp(req: Request):
                         + mailer.button("Book a test", "/app#/p/book"), "welcome")
     if not u["active"]:
         raise HTTPException(403, "This account is not active. Please contact support.")
+    if u["role"] == "admin" and not C.DEMO_MODE:
+        raise HTTPException(403, "Staff accounts log in at /admin with their ID and password.")
     return {"token": new_session(u["id"]), "user": u}
 
 

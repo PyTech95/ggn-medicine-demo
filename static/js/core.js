@@ -273,6 +273,8 @@ function refreshBell() {
 }
 
 /* ------------------------------------------------------------ router */
+// ways to pay that are switched on (production has no simulated gateway; UPI QR needs the company UPI ID)
+function payOk(way) { const p = S.cfg && S.cfg.pay; return way === 'cash' || way === 'cod' || !p || !!p[way]; }
 const routes = [  // functions are looked up when the route runs, so every module can load first
   [/^#?\/?$/, () => landing()], [/^#\/go\/(\d+)$/, p => goLogin(p)], [/^#\/join$/, () => joinRider()],
   [/^#\/login$/, () => loginPage()], [/^#\/signup(?:\/(\w+))?$/, r => signupPage(r)],
@@ -288,11 +290,13 @@ async function route() {
   const h = location.hash || '#/';
   if (!S.cfg) S.cfg = await api('GET', '/api/config').catch(() => null);
   if (S.cfg) document.title = `${S.cfg.brand.name} · ${S.cfg.brand.city}`;
+  if (typeof STAFF_DOOR !== 'undefined' && STAFF_DOOR && await staffDoor(h) !== false) return;   // swansetu.com/admin
   for (const [re, fn, role] of routes) {
     const m = h.match(re);
     if (!m) continue;
     if (APP_ROLE && S.user && S.user.role !== APP_ROLE) { logout(); return; }
     if (APP && S.user && !S.locOk && !await ensureLocation()) return;
+    if (role === 'admin' && !S.user && !(S.cfg && S.cfg.demo)) { location.href = '/admin'; return; }   // staff log in at /admin
     if (role && (!S.user || S.user.role !== role)) { location.hash = S.user ? HOME[S.user.role] : '#/'; return; }
     window.scrollTo(0, 0);
     if (S.user && S.user.role === 'rider' && S.gpsWanted) startGps();

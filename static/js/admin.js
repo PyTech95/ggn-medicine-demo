@@ -476,8 +476,8 @@ function toggleTable(id) { $('#' + id).classList.toggle('hide'); $('#' + id + 't
 async function adminStaff() {
   const d = await act(() => api('GET', '/api/admin/staff')); if (!d) return;
   $('#adm').innerHTML = `<div class="d-head"><div><h1>Staff and logs</h1><div class="muted">Who can open the admin panel, what they did, and every dummy SMS, WhatsApp message and call the system logged. Emails are under Settings → Email.</div></div></div>
-    <div class="grid2"><div class="panel"><div class="ph">Admin staff</div><div class="scroll-x"><table class="tbl"><thead><tr><th>Name</th><th>Mobile</th><th>Access</th><th>Status</th></tr></thead><tbody>
-      ${d.staff.map(s => `<tr><td><b>${esc(s.name)}</b>${s.email ? `<div class="tiny muted">${esc(s.email)}</div>` : ''}</td><td>${esc(s.phone)}</td><td>${esc({ super: 'Super Admin', ops: 'Operations', finance: 'Finance' }[s.staff_role] || s.staff_role)}</td><td>${s.active ? '<span class="pill green">Active</span>' : '<span class="pill grey">Off</span>'}</td></tr>`).join('')}</tbody></table></div>
+    <div class="grid2"><div class="panel"><div class="ph">Admin staff</div><div class="scroll-x"><table class="tbl"><thead><tr><th>Name</th><th>Mobile</th><th>Access</th><th>Status</th><th>Password</th></tr></thead><tbody>
+      ${d.staff.map(s => `<tr><td><b>${esc(s.name)}</b>${s.email ? `<div class="tiny muted">${esc(s.email)}</div>` : ''}</td><td>${esc(s.phone)}</td><td>${esc({ super: 'Super Admin', ops: 'Operations', finance: 'Finance' }[s.staff_role] || s.staff_role)}</td><td>${s.active ? '<span class="pill green">Active</span>' : '<span class="pill grey">Off</span>'}</td><td>${s.id === S.user.id ? '<span class="tiny muted">Use the Password button</span>' : `<button class="btn sm ghost" onclick="staffPassword(${s.id})">New password</button>`}</td></tr>`).join('')}</tbody></table></div>
       <form class="pb row gap wrap" onsubmit="event.preventDefault();saveStaff()"><input class="in grow" id="sn" placeholder="Name" aria-label="Name"><input class="in" id="sp" placeholder="Mobile" inputmode="numeric" maxlength="10" style="width:130px" aria-label="Mobile"><input class="in grow" id="se" type="email" placeholder="Email (for login codes)" aria-label="Email">
         <select class="in" id="sr" style="width:150px" aria-label="Access"><option value="ops">Operations</option><option value="finance">Finance</option><option value="super">Super Admin</option></select><button class="btn">Add</button></form>
       <div class="pb tiny muted">Operations: live map, bookings, riders. Finance: payouts, refunds, settlements. Super Admin: everything including zones, settings and staff.</div></div>
@@ -486,7 +486,19 @@ async function adminStaff() {
     <div class="panel mt"><div class="ph">Audit log</div><div class="scroll-x" style="max-height:420px"><table class="tbl"><thead><tr><th>Time</th><th>Who</th><th>Action</th><th>Detail</th></tr></thead><tbody>
       ${d.audit.map(a => `<tr><td class="small nowrap">${fmtDT(a.ts)}</td><td>${esc(a.user_name)}</td><td>${esc(a.action)}</td><td class="small">${esc(a.detail)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">No admin actions yet.</td></tr>'}</tbody></table></div></div>`;
 }
-async function saveStaff() { if (await act(() => api('POST', '/api/admin/staff', { name: $('#sn').value, phone: $('#sp').value, email: $('#se').value, staff_role: $('#sr').value }), 'Staff added')) adminStaff(); }
+async function saveStaff() {
+  const r = await act(() => api('POST', '/api/admin/staff', { name: $('#sn').value, phone: $('#sp').value, email: $('#se').value, staff_role: $('#sr').value }), 'Staff added');
+  if (!r) return;
+  adminStaff();
+  if (r.id) staffPassword(r.id, true);
+}
+// staff log in at /admin with ID and password: make one and show it once
+async function staffPassword(id, fresh) {
+  if (!fresh && !await confirmBox('Make a new password?', 'The old password stops working at once.', 'Make password')) return;
+  const r = await act(() => api('POST', `/api/admin/users/${id}/password`)); if (!r) return;
+  modal(`<h3>Login for ${esc(r.name)}</h3><p class="small">Log in at <b>${esc(location.origin)}/admin</b> with User ID <b>${esc(r.phone)}</b> and this password:</p><div class="big-code" style="font-size:26px;letter-spacing:2px">${esc(r.password)}</div>
+    <p class="small muted mt">Share it privately. It is not shown again${r.staff ? '' : ''}; they can change it with the Password button after logging in.</p><button class="btn block mt" onclick="closeModal()">Done</button>`, { sticky: true });
+}
 
 /* ------------------------------------------------------------ settings */
 async function adminSettings() {

@@ -116,6 +116,13 @@ async function planPanel(sel) {
     ${d.history.length ? `<div class="panel mt"><div class="ph">Payments</div><div class="scroll-x"><table class="tbl"><thead><tr><th>Paid on</th><th>Months</th><th>Amount</th><th>Valid</th><th>Method</th></tr></thead><tbody>${d.history.map(h => `<tr><td>${fmtDay(h.created)}</td><td>${h.months}</td><td>${rupee(h.amount)}</td><td class="small">${fmtDay(h.start)} – ${fmtDay(h.end)}</td><td class="small">${esc(h.method)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`;
 }
 async function payPlan(months, amount) {
+  if (!S.cfg.demo) {   // production: paid by UPI or bank transfer, the team renews the plan
+    const B = BRAND();
+    modal(`<h3>Renew: ${months} month${months > 1 ? 's' : ''}, ${rupee(amount)}</h3><p class="small">Pay ${rupee(amount)} by UPI or bank transfer and send the payment reference to our team. We renew your plan as soon as the payment is matched.</p>
+      <div class="card small"><div>Phone: <b>${esc(B.support_phone)}</b></div><div>Email: <b>${esc(B.support_email)}</b></div></div>
+      <div class="row mt"><button class="btn" onclick="closeModal()">OK</button></div>`);
+    return;
+  }
   if (!await confirmBox(`Pay ${rupee(amount)}?`, S.cfg.demo ? 'Demo payment: no money moves.' : 'You will be taken to the payment page.', 'Pay', 'green')) return;
   if (await act(() => api('POST', '/api/partner/subscription/pay', { months, result: 'success' }), 'Plan renewed')) route();
 }

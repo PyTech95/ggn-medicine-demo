@@ -214,8 +214,8 @@ function approveMed(id) {
   const o = S.meds.orders.find(x => x.id === id);
   modal(`<h3>Approve ${esc(o.code)}</h3><p class="small">${o.items.length} item(s) from ${esc(o.pharmacy.name)} · total <b>${rupee(o.total)}</b></p>
     <label class="f">How will you pay?</label>
-    <label class="chk on"><input type="radio" name="mpay" value="online" checked> Pay online now (UPI, card, net banking)</label>
-    <label class="chk"><input type="radio" name="mpay" value="cod"> Cash or UPI to the rider at delivery</label>
+    ${payOk('online') ? '<label class="chk on"><input type="radio" name="mpay" value="online" checked> Pay online now (UPI, card, net banking)</label>' : ''}
+    <label class="chk ${payOk('online') ? '' : 'on'}"><input type="radio" name="mpay" value="cod" ${payOk('online') ? '' : 'checked'}> Cash or UPI to the rider at delivery</label>
     ${S.home && S.home.wallet && S.cfg.settings.wallet_on_meds && o.total >= S.cfg.settings.wallet_min_order ? `<label class="chk mt"><input type="checkbox" id="mwal"><div class="small">Use wallet credit (balance ${rupee(S.home.wallet)}, up to ${S.cfg.settings.wallet_max_pct}% of the medicines)</div></label>` : ''}
     <div class="row mt"><button class="btn ghost" onclick="closeModal()">Back</button><button class="btn" id="mapp">Confirm order</button></div>`);
   $$('input[name=mpay]').forEach(r => r.onchange = () => $$('input[name=mpay]').forEach(x => x.parentNode.classList.toggle('on', x.checked)));
@@ -310,7 +310,7 @@ async function bookWizard(testId) {
   if (!home) return;
   S.home = home;
   const d0 = S.cfg.today;
-  S.W = S.W && S.W.uid === S.user.id && !testId ? S.W : { uid: S.user.id, step: 1, member_id: null, address_id: null, lab_id: null, names: new Set(), tests: new Set(), tab: 'pkg', search: '', date: d0, slot: null, main: S.user.phone, alt: '', pay: 'online', coupon: '', disc: 0, rx: null };
+  S.W = S.W && S.W.uid === S.user.id && !testId ? S.W : { uid: S.user.id, step: 1, member_id: null, address_id: null, lab_id: null, names: new Set(), tests: new Set(), tab: 'pkg', search: '', date: d0, slot: null, main: S.user.phone, alt: '', pay: payOk('online') ? 'online' : payOk('upi_qr') ? 'upi_qr' : 'cash', coupon: '', disc: 0, rx: null };
   if (!S.W.names) S.W.names = new Set();
   S.W.step = 1;
   if (testId) {   // arriving from a test page on the website or a re-test reminder: pre-select that test
@@ -403,7 +403,7 @@ async function renderWiz() {
       <label class="f" for="cpn">Coupon</label><div class="row gap"><input class="in" id="cpn" value="${esc(W.coupon)}" placeholder="e.g. HEALTH10" style="text-transform:uppercase"><button class="btn ghost nowrap" onclick="applyCoupon(${total})">${W.disc ? 'Applied' : 'Apply'}</button></div>
       ${W.couponNote ? `<div class="tiny muted">${esc(W.couponNote)}</div>` : ''}
       <label class="f">Payment</label><div class="col">
-        ${[['online', 'Pay now' + offTxt, 'Cards, UPI apps, net banking' + (S.cfg.integrations.payments ? ' · Razorpay' : ' · demo gateway')], ['upi_qr', 'Pay now by UPI QR' + offTxt, 'Scan, pay, then enter the UTR; verified by our team'], ['cash', 'Pay at sample collection', 'Cash or UPI to the collector at the visit']].map(([v, l, s]) =>
+        ${[['online', 'Pay now' + offTxt, 'Cards, UPI apps, net banking' + (S.cfg.integrations.payments ? ' · Razorpay' : ' · demo gateway')], ['upi_qr', 'Pay now by UPI QR' + offTxt, 'Scan, pay, then enter the UTR; verified by our team'], ['cash', 'Pay at sample collection', 'Cash or UPI to the collector at the visit']].filter(([v]) => payOk(v)).map(([v, l, s]) =>
           `<label class="chk ${W.pay === v ? 'on' : ''}"><input type="radio" name="pm" ${W.pay === v ? 'checked' : ''} onchange="S.W.pay='${v}';renderWiz()"><div><b>${l}</b><div class="small muted">${s}</div></div></label>`).join('')}</div>
       ${W.pay === 'cash' && st.door_cancel_fee ? `<div class="note amber small mt">If you cancel after the collector has set out for your address, a visit charge of ${rupee(st.door_cancel_fee)} is payable to the collector.</div>` : ''}
       <div class="card mt"><div class="row small"><span>Tests</span><span>${rupee(total)}</span></div><div class="row small"><span>Home collection</span><span>${fee ? rupee(fee) : 'Free'}</span></div>

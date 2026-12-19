@@ -186,6 +186,8 @@ async def create_booking(req: Request, u=Depends(patient)):
     method = b.get("pay_method")
     if method not in ("online", "upi_qr", "cash"):
         raise HTTPException(400, "Choose a payment method")
+    if (method == "online" and not I.online_pay_ok()) or (method == "upi_qr" and not I.upi_qr_ok()):
+        raise HTTPException(400, "Paying in the app is not available yet. Choose Pay at sample collection.")
     tests_total = sum(t["price"] for t in tests)
     coupon, disc = coupon_discount(b.get("coupon"), tests_total, u["id"])
     fee = fees_for(tests_total)
@@ -274,6 +276,8 @@ async def pay(bid: int, req: Request, u=Depends(auth)):
             upd(bid, pay_status="paid", rp_payment=pid, status="BOOKED")
             event(bid, "system", f"Paid online ₹{b['amount']:,} · Razorpay {pid}; signature verified")
         else:
+            if not C.DEMO_MODE:
+                raise HTTPException(400, "Paying in the app is not available yet. Choose Pay at sample collection.")
             if body.get("result") != "success":
                 event(bid, "patient", "Online payment failed or cancelled (demo)")
                 return booking_view(b)
@@ -281,6 +285,8 @@ async def pay(bid: int, req: Request, u=Depends(auth)):
             event(bid, "system", f"Paid online ₹{b['amount']:,} (demo gateway); payment verified")
         notify_patient(get_b(bid), "payment_ok")
     else:
+        if not I.upi_qr_ok():
+            raise HTTPException(400, "UPI QR payment is not available yet. Choose Pay at sample collection.")
         utr = "".join(ch for ch in str(body.get("utr", "")) if ch.isalnum())
         if len(utr) < 10:
             raise HTTPException(400, "Enter the 12-digit UTR from your UPI app")

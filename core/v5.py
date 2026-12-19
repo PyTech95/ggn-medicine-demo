@@ -62,10 +62,17 @@ async def password_login(req: Request):
         n = (o["attempts"] + 1) if o and now() - (o["window_start"] or 0) < 900 else 1
         x("INSERT OR REPLACE INTO otps(phone,otp_hash,created,attempts,sends,window_start) VALUES(?,?,?,?,?,?)",
           (key, "", now(), n, 0, o["window_start"] if o and n > 1 else now()))
+        if b.get("door") == "staff":
+            raise HTTPException(400, "The ID or password is not right.")
         raise HTTPException(400, "The ID or password is not right. Partners get their ID and password from "
                                  f"{C.BRAND['name']}; patients log in with an OTP.")
     if not u["active"]:
         raise HTTPException(403, "This account is not active. Please contact support.")
+    door = b.get("door") or ""
+    if door == "staff" and u["role"] != "admin":
+        raise HTTPException(403, "This page is for staff. Patients, partners and riders log in at /app.")
+    if door != "staff" and u["role"] == "admin" and not C.DEMO_MODE:
+        raise HTTPException(403, "Staff accounts log in at /admin.")
     x("DELETE FROM otps WHERE phone=?", (key,))
     return {"token": new_session(u["id"]), "user": u}
 
@@ -100,13 +107,15 @@ def reset_password(uid: int, u=Depends(superadmin)):
     pw = new_password()
     x("UPDATE users SET password_hash=? WHERE id=?", (hash_pw(pw), uid))
     audit(u, "set_password", f"{t['name']} ({t['phone']})")
+    staff = t["role"] == "admin"
     if t.get("email"):
         mailer.send(t["email"], f"Your {C.BRAND['name']} login", "Your login details",
-                    mailer.para(f"Log in to the {C.BRAND['name']} app with your registered mobile number "
-                                f"<b>{mailer.esc(t['phone'])}</b> or this email, and this password:")
-                    + mailer.code_box(pw) + mailer.para("Change it after you log in (Account → Password).", muted=True)
-                    + mailer.button("Open the app", "/app"), "partner_login")
-    return {"ok": True, "password": pw, "phone": t["phone"], "name": t["name"]}
+                    mailer.para(f"Log in to {C.BRAND['name']} {'Admin' if staff else 'app'} with your registered "
+                                f"mobile number <b>{mailer.esc(t['phone'])}</b> or this email, and this password:")
+                    + mailer.code_box(pw) + mailer.para("Change it after you log in (Password button).", muted=True)
+                    + mailer.button("Open Admin" if staff else "Open the app", "/admin" if staff else "/app"),
+                    "partner_login")
+    return {"ok": True, "password": pw, "phone": t["phone"], "name": t["name"], "staff": staff}
 
 
 # ================================================================== partner subscriptions
@@ -207,7 +216,7 @@ async def pay_subscription(req: Request, u=Depends(auth)):
     plan = next((pl for pl in plans(kind) if pl["months"] == int(b.get("months") or 0)), None)
     if not plan:
         raise HTTPException(400, "Choose a plan")
-    if I.payments_live() and not C.DEMO_MODE:
+    if not C.DEMO_MODE:
         raise HTTPException(400, "Online plan payment is being set up. Please pay by UPI or bank transfer and send "
                                  "the reference to support; our team will renew the plan.")
     if b.get("result") != "success":

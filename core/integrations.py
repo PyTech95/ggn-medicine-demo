@@ -130,6 +130,16 @@ def payments_live():
     return C.integrations()["payments"]
 
 
+def online_pay_ok():
+    """Pay online in the app: real Razorpay, or the simulated gateway in the demo. Never simulated in production."""
+    return payments_live() or C.DEMO_MODE
+
+
+def upi_qr_ok():
+    """Pay by UPI QR needs a real UPI ID (UPI_VPA) in production."""
+    return bool(C.UPI_VPA) or C.DEMO_MODE
+
+
 def rp_create_order(amount_rupees, receipt):
     status, res = _http("POST", "https://api.razorpay.com/v1/orders",
                         {"amount": int(round(amount_rupees * 100)), "currency": "INR", "receipt": receipt[:40],

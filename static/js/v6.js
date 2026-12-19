@@ -65,10 +65,10 @@ async function signupPage(role) {
      <a class="btn plain block" href="#/">Back</a>`);
 }
 function patientSignup() {
-  authFrame('Sign up as a patient', 'Your mobile number is your login. We send a one-time code.',
+  authFrame('Sign up as a patient', 'Your mobile number is your login. We send you a one-time code.',
     `<div id="otpbox"><label class="f" for="ph">Mobile number</label><input class="in" id="ph" inputmode="numeric" maxlength="10" placeholder="10-digit mobile number" autocomplete="tel" onkeydown="if(event.key==='Enter')reqOtp()">
       <button class="btn block mt" onclick="reqOtp()">Get OTP</button></div>
-     <p class="tiny muted mt">New accounts get ${rupee(S.cfg && S.cfg.settings ? S.cfg.settings.welcome_bonus : 500)} in the wallet. ${S.cfg && S.cfg.integrations && S.cfg.integrations.dummy_otp ? 'SMS is not connected yet: the code is shown on screen.' : ''}</p>
+     <p class="tiny muted mt">New accounts get ${rupee(S.cfg && S.cfg.settings ? S.cfg.settings.welcome_bonus : 500)} in the wallet. ${otpHow()}</p>
      <p class="small center mt">Already have an account? <a href="#/login">Log in</a></p>
      <a class="btn plain block" href="#/signup">Back</a>`);
   $('#ph').focus();
@@ -138,10 +138,10 @@ async function loginPage(tab) {
     ${t === 'pw' ? `<form id="pwf" class="mt" onsubmit="event.preventDefault();pwLogin()"><label class="f" for="pid">User ID (mobile number or email)</label><input class="in" id="pid" autocomplete="username" maxlength="120" required>
       <label class="f" for="ppw">Password</label><input class="in" id="ppw" type="password" autocomplete="current-password" required>
       <button class="btn block mt">Log in</button></form>
-      <p class="tiny muted mt">Forgot the password? Log in with <a href="#/login" onclick="loginPage('otp');return false">Mobile and OTP</a> (a code to your mobile or email), then set a new one in Account → Password.</p>`
+      <p class="tiny muted mt">Forgot the password? Log in with <a href="#/login" onclick="loginPage('otp');return false">Mobile and OTP</a> (a code to your mobile or email), then set a new one with the Password button.</p>`
     : `<div id="otpbox" class="mt"><label class="f" for="ph">Mobile number or email</label><input class="in" id="ph" maxlength="120" placeholder="98xxxxxxxx or name@email.com" autocomplete="username" onkeydown="if(event.key==='Enter')reqOtp()">
       <button class="btn block mt" onclick="reqOtp()">Get OTP</button></div>
-      <p class="tiny muted mt">${S.cfg && S.cfg.integrations && S.cfg.integrations.dummy_otp ? 'SMS is not connected yet: the code is shown on screen and sent by email. ' : ''}A new mobile number makes a patient account.</p>`}
+      <p class="tiny muted mt">${otpHow()} A new mobile number makes a patient account.</p>`}
     <p class="small center mt">New here? <a href="#/signup">Sign up</a></p>
     ${demo.length ? `<details class="mt"><summary class="small muted">Demo accounts</summary>${demo.map(u => `<button class="card bcard acc" onclick="demoLogin('${u.phone}')"><div class="row"><div><b>${esc(u.name)}</b><div class="small muted">${esc(u.phone)}</div></div><span class="pill teal">Use</span></div></button>`).join('')}</details>` : ''}
     ${APP ? '<a class="btn plain block" href="#/">Back</a>' : ''}`);

@@ -96,6 +96,8 @@ def request_otp(ident, signup_email=""):
         to_email = val
         signup_email = ""
     test = kind == "phone" and val in C.TEST_OTP_PHONES and bool(C.TEST_OTP)
+    if u and u["role"] == "admin" and not C.DEMO_MODE:
+        raise HTTPException(403, "Staff accounts log in at /admin with their ID and password.")
     if u and not u["active"]:
         raise HTTPException(403, "This account is not active. Please contact support.")
     if not to_email and not C.SHOW_DUMMY_OTP and not test:
