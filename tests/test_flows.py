@@ -639,7 +639,8 @@ def test_v6_signup_login_website():
                for a in call("GET", "/api/admin/signups", ADMIN)["done"])
     # website: samples are tagged; Admin's real figures and reviews replace them
     home = requests.get(B + "/").text
-    assert "Already serving South India" in home and "Sample" in home and "Now in Gurugram" in home
+    assert "From the south to Gurugram" in home and "Sample" in home and "Now in Gurugram" in home
+    assert "how-it-works.mp4" in home and "hx-svg" in home and "Setu means bridge" in home
     site = call("GET", "/api/admin/site", ADMIN)
     chennai = next(c for c in site["cities"] if c["name"] == "Chennai")
     call("POST", "/api/admin/site/city", ADMIN, json=chennai | {"customers": 12345, "sample": False})
