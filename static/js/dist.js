@@ -221,7 +221,7 @@ function quoteModal(id) {
     <div class="row gap mt"><div class="grow"><label class="f" for="qdisc">Discount ₹${S.pmo.discount_pct ? ` <button type="button" class="btn sm plain" onclick="shopDiscount()">Apply your ${S.pmo.discount_pct}%</button>` : ''}</label><input class="in" id="qdisc" type="number" min="0" value="${o.discount || 0}"></div>
       <div class="grow"><label class="f" for="qnote">Note to the patient</label><input class="in" id="qnote" value="${esc(o.pharmacist_note || '')}" placeholder="e.g. Generics offered below can save you money"></div></div>
     <div class="sumbar mt" id="qsum"></div>
-    <div class="row gap mt"><button class="btn sm ghost" onclick="medChat(${o.id})">Chat with the patient</button><label class="btn sm ghost">Send a photo of the bill or list<input type="file" accept="image/*,.pdf" class="hide" onchange="medPhoto(${o.id}, this)"></label></div>
+    <div class="row gap mt"><button class="btn sm ghost" onclick="medChat(${o.id})">Chat with the patient</button>${callButton(o.id, 'Talk with the patient').replace(' mt call-btn', ' call-btn')}<label class="btn sm ghost">Send a photo of the bill or list<input type="file" accept="image/*,.pdf" class="hide" onchange="medPhoto(${o.id}, this)"></label></div>
     <div class="row mt"><button class="btn ghost red-t" id="qrej">Decline order</button><button class="btn" id="qgo">Send quote</button></div>`, { wide: true });
   $('#qadd').onclick = () => { $('#qlines').insertAdjacentHTML('beforeend', line({ name: '', pack: '', qty: 1, price: '' }, Date.now())); quoteTotal(); };
   $('#qlines').addEventListener('input', quoteTotal); $('#qdisc').addEventListener('input', quoteTotal);

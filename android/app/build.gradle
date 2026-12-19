@@ -17,7 +17,7 @@ android {
         minSdk 26
         targetSdk 36
         versionCode ((project.findProperty('versionCode') ?: '3') as Integer)
-        versionName '3.1'
+        versionName '3.2'
     }
 
     signingConfigs {
@@ -72,4 +72,5 @@ android {
 
 dependencies {
     implementation 'androidx.core:core:1.13.1'
+    implementation 'com.android.installreferrer:installreferrer:2.2'
 }

@@ -536,7 +536,9 @@ async def rider_app(aid: int, action: str, req: Request, u=Depends(superadmin)):
         return {"ok": True}
     if action != "approve":
         raise HTTPException(400, "Unknown action")
-    if q("SELECT id FROM users WHERE phone=?", (a["phone"],), one=True):
+    from .v8 import link_target
+    owner = link_target(a["phone"])   # the applicant is already a patient: the rider login is their second profile
+    if not owner and q("SELECT id FROM users WHERE phone=?", (a["phone"],), one=True):
         raise HTTPException(400, "An account with this number already exists")
     body = await req.json()
     rate = float(body.get("rate") or (10 if a["skill"] != "driver" else 3))
@@ -544,16 +546,32 @@ async def rider_app(aid: int, action: str, req: Request, u=Depends(superadmin)):
             "docs,joined,kyc_status) VALUES(?,?,?,?,?,?,?,?,'offline',?,?,?,?,?,'approved')",
             (a["name"], a["phone"], a["skill"], a["vehicle"], a["vehicle_no"], body.get("pay_type") or "freelancer",
              rate, float(body.get("per_job") or setting("per_job_incentive")), geo.LAT0, geo.LNG0, now(), a["docs"], now()))
-    x("INSERT INTO users(role,name,phone,rider_id,title,created) VALUES('rider',?,?,?,?,?)",
-      (a["name"], a["phone"], rid, {"collector": "Trained collector", "transport": "Logistics rider",
-                                    "driver": "Van driver"}.get(a["skill"], "Rider"), now()))
+    from .v5 import hash_pw, new_password
+    pw = new_password()
+    em = (a.get("email") or "").lower()
+    if em and q("SELECT id FROM users WHERE lower(email)=? AND deleted=0 AND id!=?", (em, owner["id"] if owner else 0),
+                one=True):
+        em = ""
+    uid = x("INSERT INTO users(role,name,phone,email,rider_id,title,password_hash,profile_of,created) "
+            "VALUES('rider',?,?,?,?,?,?,?,?)",
+            (a["name"], None if owner else a["phone"], em, rid, {"collector": "Trained collector",
+                                                                "transport": "Logistics rider",
+                                                                "driver": "Van driver"}.get(a["skill"], "Rider"),
+             hash_pw(pw), owner["id"] if owner else None, now()))
     x("UPDATE rider_apps SET status='approved' WHERE id=?", (aid,))
     if body.get("territory_id") and a["skill"] == "collector":
         await territory_update(body["territory_id"], _FakeReq({"rider_id": rid}), u)
     I.send_sms(a["phone"], "rider_approved", f"Welcome to {C.BRAND['name']}. Your rider account is active. "
-                                             f"Log in to the rider app with this number.")
+                                             f"Log in with this number and the password our team gives you.")
+    if em:
+        from . import mailer
+        mailer.send(em, f"Your {C.BRAND['name']} rider login", "Your rider account is active",
+                    mailer.para(f"Log in to the {C.BRAND['name']} app with your mobile number "
+                                f"<b>{mailer.esc(a['phone'])}</b> and this password:") + mailer.code_box(pw)
+                    + mailer.para("Change it after you log in (Password button).", muted=True)
+                    + mailer.button("Open the app", "/app#/login"), "rider_login")
     audit(u, "rider_app_approve", a["name"])
-    return {"ok": True, "rider_id": rid}
+    return {"ok": True, "rider_id": rid, "user_id": uid, "password": pw, "phone": a["phone"], "name": a["name"]}
 
 
 # ------------------------------------------------------------------ partners: labs, pickup points, distributors

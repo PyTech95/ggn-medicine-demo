@@ -32,8 +32,11 @@ def home(u=Depends(patient)):
     for a in addrs:
         a["serviceable"] = check_serviceable(a["lat"], a["lng"])
     unread = q("SELECT COUNT(*) AS n FROM notifications WHERE user_id=? AND read=0", (u["id"],), one=True)["n"]
-    from .health import retests, wallet_balance
+    from .health import ref_code, retests, wallet_balance
+    me = q("SELECT * FROM users WHERE id=?", (u["id"],), one=True)
     return {"user": u, "members": q("SELECT * FROM members WHERE user_id=? ORDER BY id", (u["id"],)),
+            "ref": {"code": ref_code(me), "reward": int(setting("referral_reward")),
+                    "friend": int(setting("referral_welcome"))},
             "addresses": addrs, "bookings": [booking_view(b, "patient", light=True) for b in bks], "unread": unread,
             "wallet": wallet_balance(u["id"]), "wallet_max_pct": int(setting("wallet_max_pct")),
             "retests": retests(u["id"], within_days=14)[:3],

@@ -167,6 +167,19 @@ def user_from_token(tok):
         raise HTTPException(401, "This account is not active")
     if now() - (s["last_seen"] or 0) > 300:
         x("UPDATE sessions SET last_seen=? WHERE token=?", (now(), tok))
+    return with_owner_contact(u)
+
+
+def with_owner_contact(u):
+    """A second profile of the same person (say the patient side of a shop owner) has no mobile of its own: the
+    mobile number belongs to the main account. Fill it in so bookings, deliveries and messages reach the person."""
+    if u and u.get("profile_of") and not u.get("phone"):
+        m = q("SELECT phone, email FROM users WHERE id=?", (u["profile_of"],), one=True)
+        if m:
+            u = dict(u)
+            u["phone"] = m["phone"]
+            if not u.get("email"):
+                u["email"] = m["email"] or ""
     return u
 
 

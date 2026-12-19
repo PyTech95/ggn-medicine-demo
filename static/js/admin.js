@@ -339,11 +339,16 @@ function docsModal(name, docs) {
 async function riderActive(id, on) { if (on || await confirmBox('Deactivate this rider?', 'They can no longer log in or get jobs. Their territory shows “No rider” until you assign someone.', 'Deactivate')) { await act(() => api('POST', `/api/admin/riders/${id}/active`, { active: on }), on ? 'Reactivated' : 'Deactivated'); route(); } }
 async function approveApp(id, skill) {
   const terr = (S.rd ? S.rd.territories : []);
-  modal(`<h3>Approve application</h3><p class="small muted">Approve after the documents are checked and the training is done. The rider gets an SMS and can log in with their number.</p>
+  modal(`<h3>Approve application</h3><p class="small muted">Approve after the documents are checked and the training is done. The rider gets a login: their mobile number and a password, shown once here and emailed if they gave an email.</p>
     ${skill === 'collector' ? `<label class="f" for="at">Territory</label><select class="in" id="at"><option value="">Assign later</option>${terr.map(t => `<option value="${t.id}">${esc(t.id)} · ${esc(t.name)}</option>`).join('')}</select>` : ''}
     <div class="row gap"><div class="grow"><label class="f" for="ap">Pay</label><select class="in" id="ap"><option value="freelancer">Freelancer</option><option value="salary">Salary</option></select></div><div><label class="f" for="ar">₹ per km</label><input class="in" id="ar" style="width:90px" value="${skill === 'driver' ? 3 : 10}"></div></div>
     <div class="row mt"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn green" id="asave">Approve</button></div>`);
-  $('#asave').onclick = async () => { if (await act(() => api('POST', `/api/admin/rider-apps/${id}/approve`, { territory_id: $('#at') ? $('#at').value : '', pay_type: $('#ap').value, rate: $('#ar').value }), 'Rider approved')) { closeModal(); route(); } };
+  $('#asave').onclick = async () => {
+    const r = await act(() => api('POST', `/api/admin/rider-apps/${id}/approve`, { territory_id: $('#at') ? $('#at').value : '', pay_type: $('#ap').value, rate: $('#ar').value }), 'Rider approved');
+    if (!r) return;
+    modal(`<h3>Login for ${esc(r.name)}</h3><p class="small">User ID: <b>${esc(r.phone)}</b> · password:</p><div class="big-code" style="font-size:26px;letter-spacing:2px">${esc(r.password)}</div>
+      <p class="small muted mt">Give it to the rider privately. It is not shown again; make a new one from the rider's page if it is lost.</p><button class="btn block mt" onclick="closeModal();route()">Done</button>`, { sticky: true });
+  };
 }
 async function rejectApp(id) { const note = await promptBox('Reject application', 'Reason (kept on record)', { yes: 'Reject', cls: 'red' }); if (note != null && await act(() => api('POST', `/api/admin/rider-apps/${id}/reject`, { note }), 'Rejected')) route(); }
 

@@ -31,7 +31,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         config.allowsInlineMediaPlayback = true            // camera preview for QR scanning
         config.mediaTypesRequiringUserActionForPlayback = []
         config.websiteDataStore = .default()               // keeps the login between launches
-        config.applicationNameForUserAgent = "SwansetuApp/3.0 iOS"
+        config.applicationNameForUserAgent = "SwansetuApp/3.0 iOS calls/1"
         bridge = NativeBridge(siteHost: siteHost)
         bridge.host = self
         config.userContentController.addUserScript(NativeBridge.script)
@@ -182,7 +182,8 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         present(a, animated: true)
     }
 
-    /// Camera for QR scanning on our own pages only; iOS still asks the person once (NSCameraUsageDescription).
+    /// Camera (QR scanning) and microphone (in-app calls) on our own pages only; iOS still asks the person once
+    /// (NSCameraUsageDescription, NSMicrophoneUsageDescription).
     @available(iOS 15.0, *)
     func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
                  initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,

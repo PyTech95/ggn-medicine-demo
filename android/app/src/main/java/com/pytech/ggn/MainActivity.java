@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
+import android.content.SharedPreferences;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -31,6 +32,10 @@ import android.widget.TextView;
 
 import androidx.core.content.FileProvider;
 
+import com.android.installreferrer.api.InstallReferrerClient;
+import com.android.installreferrer.api.InstallReferrerStateListener;
+import com.android.installreferrer.api.ReferrerDetails;
+
 import java.io.File;
 import java.io.IOException;
 
@@ -44,6 +49,7 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 101;
     private static final int REQ_LOCATION = 102;
     private static final int REQ_CAMERA = 103;
+    private static final int REQ_MEDIA = 104;
 
     private WebView web;
     private View loading;
@@ -55,6 +61,9 @@ public class MainActivity extends Activity {
     private GeolocationPermissions.Callback geoCallback;
     private String geoOrigin;
     private PermissionRequest pendingCameraRequest;
+    private PermissionRequest pendingMediaRequest;
+    private String pendingRef;     // invite code from the Play Store link, passed to the web app once
+    private boolean pageReady;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -113,7 +122,7 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setLoadWithOverviewMode(true);
         s.setUseWideViewPort(true);
-        s.setUserAgentString(s.getUserAgentString() + " SwansetuApp/3.0");
+        s.setUserAgentString(s.getUserAgentString() + " SwansetuApp/3.2 calls/1");
 
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -135,6 +144,8 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 loading.setVisibility(View.GONE);
+                pageReady = true;
+                passRef();
             }
 
             @Override
@@ -162,19 +173,26 @@ public class MainActivity extends Activity {
             @Override
             public void onPermissionRequest(final PermissionRequest request) {
                 runOnUiThread(() -> {
-                    boolean wantsCamera = false;
+                    if (!sameSite(request.getOrigin().getHost())) {
+                        request.deny();
+                        return;
+                    }
+                    java.util.List<String> need = new java.util.ArrayList<>();
                     for (String r : request.getResources()) {
-                        if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r)) {
-                            wantsCamera = true;
+                        if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r) && !has(Manifest.permission.CAMERA)) {
+                            need.add(Manifest.permission.CAMERA);
+                        } else if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r) && !has(Manifest.permission.RECORD_AUDIO)) {
+                            need.add(Manifest.permission.RECORD_AUDIO);
                         }
                     }
-                    if (!wantsCamera) {
-                        request.deny();
-                    } else if (has(Manifest.permission.CAMERA)) {
-                        request.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+                    if (need.isEmpty()) {
+                        grantAllowed(request);
                     } else {
-                        pendingCameraRequest = request;
-                        requestPermissions(new String[]{Manifest.permission.CAMERA}, REQ_CAMERA);
+                        if (pendingMediaRequest != null) {
+                            pendingMediaRequest.deny();
+                        }
+                        pendingMediaRequest = request;
+                        requestPermissions(need.toArray(new String[0]), REQ_MEDIA);
                     }
                 });
             }
@@ -215,6 +233,7 @@ public class MainActivity extends Activity {
         } else {
             web.loadUrl(startUrl);
         }
+        readInstallReferrer();
         // Ask once up front so QR scanning and photos work on the first try.
         if (!has(Manifest.permission.CAMERA)) {
             requestPermissions(new String[]{Manifest.permission.CAMERA}, 0);
@@ -270,6 +289,9 @@ public class MainActivity extends Activity {
         if (requestCode == REQ_LOCATION && geoCallback != null) {
             geoCallback.invoke(geoOrigin, anyGranted, false);
             geoCallback = null;
+        } else if (requestCode == REQ_MEDIA && pendingMediaRequest != null) {
+            grantAllowed(pendingMediaRequest);
+            pendingMediaRequest = null;
         } else if (requestCode == REQ_CAMERA && pendingCameraRequest != null) {
             if (anyGranted) {
                 pendingCameraRequest.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
@@ -278,6 +300,71 @@ public class MainActivity extends Activity {
             }
             pendingCameraRequest = null;
         }
+    }
+
+    /** Grant the camera and microphone parts the person has allowed; deny if none. */
+    private void grantAllowed(PermissionRequest request) {
+        java.util.List<String> ok = new java.util.ArrayList<>();
+        for (String r : request.getResources()) {
+            if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r) && has(Manifest.permission.CAMERA)) {
+                ok.add(r);
+            } else if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r) && has(Manifest.permission.RECORD_AUDIO)) {
+                ok.add(r);
+            }
+        }
+        if (ok.isEmpty()) {
+            request.deny();
+        } else {
+            request.grant(ok.toArray(new String[0]));
+        }
+    }
+
+    /** First start only: read the invite code from the Play Store link (referrer "ref=CODE"). */
+    private void readInstallReferrer() {
+        final SharedPreferences prefs = getSharedPreferences("swansetu", MODE_PRIVATE);
+        if (prefs.getBoolean("ref_checked", false)) {
+            return;
+        }
+        final InstallReferrerClient client = InstallReferrerClient.newBuilder(this).build();
+        try {
+            client.startConnection(new InstallReferrerStateListener() {
+                @Override
+                public void onInstallReferrerSetupFinished(int code) {
+                    try {
+                        if (code == InstallReferrerClient.InstallReferrerResponse.OK) {
+                            ReferrerDetails d = client.getInstallReferrer();
+                            String ref = Uri.parse("https://x/?" + d.getInstallReferrer()).getQueryParameter("ref");
+                            if (ref != null && ref.matches("[A-Za-z0-9]{3,20}")) {
+                                pendingRef = ref.toUpperCase();
+                                runOnUiThread(MainActivity.this::passRef);
+                            }
+                        }
+                        prefs.edit().putBoolean("ref_checked", code != InstallReferrerClient.InstallReferrerResponse.SERVICE_UNAVAILABLE).apply();
+                    } catch (Exception ignored) {
+                        // no referrer: nothing to pass
+                    } finally {
+                        client.endConnection();
+                    }
+                }
+
+                @Override
+                public void onInstallReferrerServiceDisconnected() {
+                    // try again on the next start
+                }
+            });
+        } catch (Exception ignored) {
+            // Play services missing: nothing to read
+        }
+    }
+
+    /** The web app keeps the code and fills it in on the sign-up screen. */
+    private void passRef() {
+        if (pendingRef == null || !pageReady || web == null) {
+            return;
+        }
+        web.evaluateJavascript("try{localStorage.setItem('ggn_ref','" + pendingRef + "');"
+                + "var f=document.getElementById('psr');if(f&&!f.value)f.value='" + pendingRef + "'}catch(e){}", null);
+        pendingRef = null;
     }
 
     private boolean has(String permission) {

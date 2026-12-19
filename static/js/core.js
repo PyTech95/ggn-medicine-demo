@@ -257,7 +257,7 @@ function sideGuide(role) {
 function mobileShell(title, sub, body, opts = {}) {
   return `<div class="m-wrap"><div class="m-shell">
     <header class="m-top"><div class="row"><div class="brand-s">${LOGO}<div><div class="t">${esc(title)}</div><div class="s">${esc(sub || '')}</div></div></div>
-    <div class="row gap">${opts.right || ''}${opts.noBell ? '' : bell(opts.unread || 0)}<button class="icon-btn" title="Account" onclick="${opts.role === 'patient' ? 'profileModal()' : 'logout()'}">${opts.role === 'patient' ? 'Account' : 'Log out'}</button></div></div>${opts.extra || ''}</header>
+    <div class="row gap">${opts.right || ''}${opts.noBell ? '' : bell(opts.unread || 0)}<button class="icon-btn" title="Account" onclick="accountMenu()">Account</button></div></div>${opts.extra || ''}</header>
     <main class="m-body">${body}</main>${opts.nav || ''}</div>
     ${S.cfg && S.cfg.demo && !APP ? `<aside class="m-side">${sideGuide(opts.role)}</aside>` : ''}</div>`;
 }
@@ -265,7 +265,7 @@ function deskShell(base, title, tabs, active, body) {
   return `<div class="d-wrap"><aside class="d-side"><div class="d-brand">${LOGO}<div><b>${esc(BRAND().name)}</b><span>${esc(title)}</span></div></div>
     <nav>${tabs.map(([k, l]) => `<a href="#/${base}${k ? '/' + k : ''}" class="${k === active ? 'on' : ''}">${esc(l)}</a>`).join('')}</nav>
     <div class="d-user"><div><b>${esc(S.user.name)}</b>${S.user.staff_role ? `<div class="tiny">${esc({ super: 'Super Admin', ops: 'Operations', finance: 'Finance' }[S.user.staff_role] || '')}</div>` : ''}</div>
-    <div class="row gap start">${bell(0)}<button class="btn sm ghost" onclick="logout()">Log out</button><button class="btn sm plain" onclick="passwordModal()">Password</button></div>${S.cfg && S.cfg.demo ? '<a href="#/">Demo home</a>' : ''}</div></aside>
+    <div class="row gap start">${bell(0)}<button class="btn sm ghost" onclick="logout()">Log out</button><button class="btn sm plain" onclick="passwordModal()">Password</button>${S.user.role !== 'admin' ? '<button class="btn sm plain" onclick="accountMenu()">Switch profile</button>' : ''}</div>${S.cfg && S.cfg.demo ? '<a href="#/">Demo home</a>' : ''}</div></aside>
     <main class="d-main" id="dmain">${body}</main></div>`;
 }
 function refreshBell() {
@@ -439,8 +439,13 @@ function joinRider() {
       <div class="row gap"><div class="grow"><label class="f" for="jv">Vehicle</label><select class="in" id="jv" name="vehicle"><option>Bike</option><option>Scooter</option><option>Van</option></select></div>
       <div class="grow"><label class="f" for="jvn">Vehicle number</label><input class="in" id="jvn" name="vehicle_no" placeholder="HR26 AB 1234"></div></div>
       <label class="f" for="ja">Area you live in</label><select class="in" id="ja" name="area">${(S.cfg ? S.cfg.areas : []).map(a => `<option>${esc(a.name)}</option>`).join('')}</select>
-      <label class="f" for="jdl">Driving licence (photo or PDF) *</label><input class="in" type="file" id="jdl" name="dl" accept="image/*,.pdf" required>
+      <label class="f" for="jem">Email (optional)</label><input class="in" id="jem" name="email" type="email" autocomplete="email" placeholder="For your login details">
+      <div class="sec">Documents</div><p class="tiny muted">Photos or PDFs. Our team checks them before your account is switched on.</p>
+      <label class="f" for="jdl">Driving licence *</label><input class="in" type="file" id="jdl" name="dl" accept="image/*,.pdf" required>
+      <label class="f" for="jrc">Vehicle RC (registration certificate) *</label><input class="in" type="file" id="jrc" name="rc" accept="image/*,.pdf" required>
+      <label class="f" for="jins">Vehicle insurance</label><input class="in" type="file" id="jins" name="insurance" accept="image/*,.pdf">
       <label class="f" for="jad">Aadhaar</label><input class="in" type="file" id="jad" name="aadhaar" accept="image/*,.pdf">
+      <input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
       <label class="f" for="jc">Training certificate or police verification</label><input class="in" type="file" id="jc" name="cert" accept="image/*,.pdf">
       <button class="btn green block mt" type="submit">Send application</button></form>
       <a class="btn plain block" href="#/signup">Back</a></div></div></div>`;
@@ -448,6 +453,6 @@ function joinRider() {
 async function sendApplication() {
   const fd = new FormData($('#jf'));
   if (await act(() => api('POST', '/api/rider/apply', undefined, fd))) {
-    $('#jf').outerHTML = '<div class="card hl mt"><h3>Application received</h3><p class="small">Our operations team will call you within 2 working days to verify your documents and arrange a short training.</p></div>';
+    $('#jf').outerHTML = '<div class="card hl mt"><h3>Application received</h3><p class="small">Our team has your documents and will call you within 2 working days to check them and arrange a short training. Your rider login comes after that.</p></div>';
   }
 }

@@ -28,6 +28,7 @@ async function patientHome() {
       <a class="btn green block mt" href="#/p/book">Book a home collection</a>
       <div class="grid-2 mt"><a class="card bcard tile" href="#/p/health"><span class="ic" aria-hidden="true">♥</span><b>My health</b><span class="tiny muted">Smart reports, trends, BP and sugar</span></a>
         <a class="card bcard tile" href="#/p/wallet"><span class="ic" aria-hidden="true">₹</span><b>Wallet ${rupee(d.wallet || 0)}</b><span class="tiny muted">Refer a friend: you both get ${rupee(S.cfg.settings.referral_reward || 0)}</span></a></div>
+      ${referCard(d.ref)}
       ${(d.retests || []).map(r => `<a class="card bcard warn" href="#/p/health?m=${r.member_id}"><b>${esc(r.patient_name.split(' ')[0])}’s ${esc(r.label)} ${r.days_left <= 0 ? 'is due' : 'is due in ' + r.days_left + ' days'}</b><div class="small">Last tested ${fmtDate(r.last)} · ${esc(r.reason)}. Tap to book.</div></a>`).join('')}
       ${(d.consults || []).map(c => `<a class="card bcard hl" href="${c.booking_id ? '#/p/r/' + c.booking_id : '#/p/health'}"><b>${c.status === 'scheduled' ? 'Doctor call on ' + fmtDT(c.slot_ts) : 'Doctor call requested'}</b><div class="small">${c.status === 'scheduled' ? esc(c.doctor) + ' will call ' + esc(c.phone) : 'We will confirm a time (' + esc(c.pref) + ')'} · ${esc(c.patient_name)}</div></a>`).join('')}
       ${recol.map(b => `<div class="card warn mt"><h3>Free re-collection needed</h3><p class="small">${esc(b.lab ? b.lab.name : 'The lab')} could not test the sample for ${esc(b.patient_name)} (${esc(b.recollect_reason || '')}). Choose a time and we will collect again at no cost.</p><a class="btn amber block" href="#/p/b/${b.id}">Choose a time</a></div>`).join('')}
@@ -130,7 +131,7 @@ function medCard(o) {
   let actn = '';
   if (o.status === 'QUOTED') actn = `${o.can_save ? `<div class="note small mt">Save ${rupee(o.can_save)} with same-salt generics from the pharmacy. Tick the ones you want.</div>` : ''}${o.saved ? `<div class="note small mt ok">You are saving ${rupee(o.saved)} with generics.</div>` : ''}<div class="row gap mt"><button class="btn ghost" onclick="cancelMed(${o.id})">Cancel</button><button class="btn grow" onclick="approveMed(${o.id})">Approve ${rupee(o.total)}</button></div>`;
   else if (o.status === 'RX_REVIEW') actn = `<div class="small muted mt">${esc(o.pharmacy ? o.pharmacy.name : 'The pharmacy')} is checking your prescription.</div><button class="btn sm plain mt" onclick="cancelMed(${o.id})">Cancel order</button>`;
-  if (['RX_REVIEW', 'QUOTED', 'CONFIRMED', 'OUT_FOR_DELIVERY'].includes(o.status)) actn += `<button class="btn sm ghost mt" onclick="medChat(${o.id})">Chat with the shop</button>`;
+  if (['RX_REVIEW', 'QUOTED', 'CONFIRMED', 'OUT_FOR_DELIVERY'].includes(o.status)) actn += `<button class="btn sm ghost mt" onclick="medChat(${o.id})">Chat with the shop</button>${callButton(o.id, 'Talk with the shop')}`;
   else if (o.otp) actn = `<div class="otp-line mt">Delivery OTP <b>${esc(o.otp)}</b><span class="tiny muted">Share it only when the parcel is in your hands</span></div>${o.rider ? `<div class="small mt">${esc(o.rider.name)} is delivering</div>` : ''}${o.track_url ? `<a class="btn block mt" href="${esc(o.track_url)}" target="_blank" rel="noopener">Track live</a>` : ''}`;
   else if (['REJECTED', 'EXPIRED'].includes(o.status)) actn = `<div class="note small mt">${esc(o.reject_reason)}</div>${nextShopButtons(o.id)}`;
   else if (o.status === 'DELIVERED') actn = `${o.delivery ? `<div class="small muted mt">Delivered to ${esc(o.delivery.pod_name || '')} · ${fmtDT(o.delivered_at)}</div>` : `<div class="small muted mt">Delivered ${fmtDT(o.delivered_at)}</div>`}${o.saved ? `<div class="tiny ok">Saved ${rupee(o.saved)} with generics</div>` : ''}
@@ -164,9 +165,16 @@ function newMedModal() {
       <label class="f" for="mad">Deliver to</label>${adrs.length ? `<select class="in" id="mad">${adrs.map(a => `<option value="${a.id}">${esc(a.label)} · ${esc(a.sector)}</option>`).join('')}</select>` : '<div class="note small">Add a delivery address in our service area first.</div>'}
       ${adrs.length ? `<label class="f">Choose a shop near you</label><div id="mshops" class="col shop-list"><div class="small muted">Finding shops…</div></div>
       <div class="tiny muted mt">The shop sends its price within ${(S.meds && S.meds.reply_min) || 20} minutes. If it cannot, you can send it to another shop yourself or let us pick the nearest open one.</div>` : ''}
-      <div class="row mt"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn" id="mgo" ${adrs.length ? '' : 'disabled'}>Send to the shop</button></div>
+      <div class="sheet-foot"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn grow" id="mgo" ${adrs.length ? '' : 'disabled'}>Send to the shop</button></div>
       ${adrs.length ? '' : '<button class="btn plain block" onclick="addAddressModal(() => { S.home = null; newMedModal(); })">+ Add address</button>'}`);
     if ($('#mgo')) $('#mgo').onclick = go;
+    const box = $('#modal .mbox'); if (box) box.classList.add('sheet', 'tall');
+    // the button names the chosen shop, so nobody has to scroll to find it
+    $('#modal').addEventListener('change', e => {
+      if (e.target.name !== 'mshop') return;
+      const row = e.target.closest('label'), nm = row && row.querySelector('b');
+      if ($('#mgo')) $('#mgo').textContent = nm ? `Send to ${nm.textContent}` : 'Send to the shop';
+    });
     if ($('#mad')) { $('#mad').onchange = loadShops; loadShops(); }
   };
   if (!S.home) api('GET', '/api/patient/home').then(d => { S.home = d; newMedModal(); }); else open();

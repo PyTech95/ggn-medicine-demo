@@ -359,24 +359,35 @@ async def job_photo(bid: int, file: UploadFile = File(...), kind: str = Form("bo
 @router.post("/api/rider/apply")
 async def rider_apply(name: str = Form(...), phone: str = Form(...), skill: str = Form("collector"),
                       vehicle: str = Form("Bike"), vehicle_no: str = Form(""), area: str = Form(""),
-                      dl: UploadFile | None = File(None), aadhaar: UploadFile | None = File(None),
+                      email: str = Form(""), website: str = Form(""),
+                      dl: UploadFile | None = File(None), rc: UploadFile | None = File(None),
+                      insurance: UploadFile | None = File(None), aadhaar: UploadFile | None = File(None),
                       cert: UploadFile | None = File(None)):
-    """Public form: anyone can apply to join as a collector or logistics rider. Admin approves after checks."""
+    """Public form: anyone can apply to join as a collector or logistics rider, with the licence and the vehicle's RC.
+    Nobody becomes a rider by applying: Admin checks the documents and approves."""
+    if website:   # a field people never see; forms filled by bots fill it
+        return {"ok": True}
     phone = digits(phone)
-    if len(phone) != 10 or not name.strip():
+    if len(phone) != 10 or phone[0] not in "6789" or not name.strip():
         raise HTTPException(400, "Enter your name and a 10-digit mobile number")
+    email = (email or "").strip().lower()[:120]
+    if email and ("@" not in email or "." not in email.rsplit("@", 1)[-1]):
+        raise HTTPException(400, "Enter a valid email address or leave it empty")
+    if (dl is None or not dl.filename) or (rc is None or not rc.filename):
+        raise HTTPException(400, "Upload your driving licence and your vehicle's RC")
     if q("SELECT id FROM riders WHERE phone=?", (phone,), one=True) or \
             q("SELECT id FROM rider_apps WHERE phone=? AND status='pending'", (phone,), one=True):
         raise HTTPException(400, "An application or account with this number already exists")
     docs = {}
-    for label, f in (("Driving licence", dl), ("Aadhaar", aadhaar),
+    for label, f in (("Driving licence", dl), ("Vehicle RC", rc), ("Vehicle insurance", insurance), ("Aadhaar", aadhaar),
                      ("Phlebotomy training certificate" if skill == "collector" else "Police verification", cert)):
         if f is not None and f.filename:
             docs[label] = await _save_upload(f, "kyc", phone)
     if not docs:
         raise HTTPException(400, "Upload at least your driving licence")
-    x("INSERT INTO rider_apps(name,phone,skill,vehicle,vehicle_no,area,docs,status,created) VALUES(?,?,?,?,?,?,?,?,?)",
+    x("INSERT INTO rider_apps(name,phone,skill,vehicle,vehicle_no,area,docs,status,created,email) VALUES(?,?,?,?,?,?,?,?,?,?)",
       (name.strip()[:60], phone, skill if skill in ("collector", "transport", "driver") else "collector",
-       vehicle[:20], vehicle_no.strip().upper()[:20], area[:60], json.dumps(docs), "pending", now()))
-    notify_role("admin", "New rider application", f"{name.strip()} · {skill} · {area}", "#/admin/riders", email=True)
+       vehicle[:20], vehicle_no.strip().upper()[:20], area[:60], json.dumps(docs), "pending", now(), email))
+    notify_role("admin", "New rider application", f"{name.strip()} · {skill} · {area} · {len(docs)} documents",
+                "#/admin/riders", email=True)
     return {"ok": True}

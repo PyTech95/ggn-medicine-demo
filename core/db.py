@@ -232,7 +232,7 @@ TABLES = ["settings", "users", "sessions", "otps", "areas", "territories", "zone
 # site_cities and site_reviews are left out on purpose: a demo reset keeps the figures and reviews Admin entered.
 
 # Columns added after the first release. migrate() adds any that an older database is missing.
-MIGRATIONS = [("users", "notify_email", "INTEGER DEFAULT 1"), ("users", "deleted", "INTEGER DEFAULT 0"),
+MIGRATIONS = [("rider_apps", "email", "TEXT DEFAULT ''"), ("users", "profile_of", "INTEGER"), ("users", "notify_email", "INTEGER DEFAULT 1"), ("users", "deleted", "INTEGER DEFAULT 0"),
               ("labs", "email", "TEXT DEFAULT ''"), ("distributors", "retail", "INTEGER DEFAULT 0"),
               ("distributors", "email", "TEXT DEFAULT ''"), ("distributors", "drug_licence", "TEXT DEFAULT ''"),
               ("bookings", "med_order_id", "INTEGER"), ("users", "ref_code", "TEXT"),

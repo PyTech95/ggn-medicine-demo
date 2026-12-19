@@ -201,7 +201,7 @@ async function patientWallet() {
   $('#app').innerHTML = mobileShell('Wallet', 'Credit and refer a friend', '<div id="pw">Loading…</div>', { nav: patientNav(''), role: 'patient' });
   const d = await act(() => api('GET', '/api/patient/wallet')); if (!d || !$('#pw')) return;
   const R = d.rules || { max_pct: d.max_pct, min_order: 0, welcome: 0, reward: d.reward, friend: d.welcome };
-  const msg = `I book lab tests and order medicines with ${BRAND().name}. Sign up with my code ${d.ref_code}: we both get ₹${R.friend} when you complete your first order. ${location.origin}/app`;
+  const msg = refMessage(d.ref_code, R.friend);
   const KIND = { referral: 'Referral reward', welcome: 'Welcome credit', used: 'Used on a booking', refund: 'Returned', cashback: 'Cashback', admin: 'Added by support' };
   $('#pw').innerHTML = `<div class="card hero-card"><div class="small">Wallet balance</div><div class="big-num light">${rupee(d.balance)}</div>
       <p class="small">Use it on tests${R.on_meds ? ' and medicines' : ''}: up to ${R.max_pct}% of an order of ${rupee(R.min_order)} or more. Tick “Use wallet” when you pay.</p>

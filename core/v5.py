@@ -58,7 +58,15 @@ async def password_login(req: Request):
     if o and o["attempts"] >= 6 and now() - (o["window_start"] or 0) < 900:
         raise HTTPException(429, "Too many wrong passwords. Try again in 15 minutes or log in with an OTP.")
     u = q("SELECT * FROM users WHERE phone=? AND deleted=0", (val,), one=True) if kind == "phone" else user_by_email(val)
-    if not u or not check_pw(str(b.get("password") or ""), u.get("password_hash") or ""):
+    pw_in = str(b.get("password") or "")
+    if u and not check_pw(pw_in, u.get("password_hash") or ""):
+        # the same person's other profiles (a shop or rider login on a patient's number) have their own passwords
+        main = q("SELECT * FROM users WHERE id=?", (u["profile_of"],), one=True) if u.get("profile_of") else u
+        others = [main] + q("SELECT * FROM users WHERE profile_of=? AND deleted=0", (main["id"],))
+        if kind == "email":
+            others += q("SELECT * FROM users WHERE lower(email)=? AND deleted=0", (val,))
+        u = next((o for o in others if o and o.get("password_hash") and check_pw(pw_in, o["password_hash"])), u)
+    if not u or not check_pw(pw_in, u.get("password_hash") or ""):
         n = (o["attempts"] + 1) if o and now() - (o["window_start"] or 0) < 900 else 1
         x("INSERT OR REPLACE INTO otps(phone,otp_hash,created,attempts,sends,window_start) VALUES(?,?,?,?,?,?)",
           (key, "", now(), n, 0, o["window_start"] if o and n > 1 else now()))
@@ -74,7 +82,8 @@ async def password_login(req: Request):
     if door != "staff" and u["role"] == "admin" and not C.DEMO_MODE:
         raise HTTPException(403, "Staff accounts log in at /admin.")
     x("DELETE FROM otps WHERE phone=?", (key,))
-    return {"token": new_session(u["id"]), "user": u}
+    from .auth import with_owner_contact
+    return {"token": new_session(u["id"]), "user": with_owner_contact(u)}
 
 
 @router.post("/api/me/password")

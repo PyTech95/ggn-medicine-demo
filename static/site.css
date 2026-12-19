@@ -500,3 +500,17 @@ p { margin: 0 0 1em; }
   .hx-next::after, .stop.live .dot { animation: none; }
   .svc2 .phone, .svc-row.flip .phone { transform: none; }
 }
+
+/* invite page: swansetu.com/r/CODE */
+.invite { background: radial-gradient(120% 90% at 85% 20%, #12507A 0%, var(--navy) 50%, var(--night) 100%); color: #fff; padding: 72px 0 84px; }
+.invite h1 { color: #fff; font-size: clamp(2rem, 5vw, 3.2rem); line-height: 1.05; letter-spacing: -0.02em; }
+.invite .lead { color: rgba(255,255,255,.85); }
+.inv-code { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 26px 0; padding: 16px 18px; border-radius: 16px;
+  background: rgba(255,255,255,.08); border: 1.5px dashed rgba(168,220,207,.6); max-width: 520px; }
+.inv-code span { color: #A8DCCF; font-weight: 700; }
+.inv-code b { font: 800 clamp(1.6rem, 4vw, 2.2rem)/1 var(--display); letter-spacing: .06em; color: #fff; }
+.inv-code .btn { margin-left: auto; color: #fff; border-color: rgba(255,255,255,.55); }
+.inv-stores { display: flex; gap: 12px; flex-wrap: wrap; }
+.inv-stores .btn { min-height: 54px; padding: 0 24px; }
+.inv-web { margin-top: 22px; color: rgba(255,255,255,.8); }
+.invite .inv-web a { color: #fff; }

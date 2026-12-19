@@ -241,14 +241,23 @@ def test_zones_plans_split_merge_add():
 
 
 def test_rider_application_and_approval():
-    r = requests.post(B + "/api/rider/apply", data={"name": "Test Rider", "phone": "7000012345", "skill": "collector",
-                                                    "vehicle": "Bike", "area": "Sector 56"},
-                      files={"dl": ("dl.jpg", b"\xff\xd8\xff fake", "image/jpeg")})
+    data = {"name": "Test Rider", "phone": "7000012345", "skill": "collector", "vehicle": "Bike", "area": "Sector 56"}
+    jpg = ("dl.jpg", b"\xff\xd8\xff fake", "image/jpeg")
+    # the licence and the vehicle's RC are both needed
+    r = requests.post(B + "/api/rider/apply", data=data, files={"dl": jpg})
+    assert r.status_code == 400 and "RC" in r.json()["error"]
+    r = requests.post(B + "/api/rider/apply", data=data, files={"dl": jpg, "rc": ("rc.jpg", b"\xff\xd8\xff rc", "image/jpeg"),
+                                                                "insurance": ("ins.pdf", b"%PDF-1.4 x", "application/pdf")})
     assert r.ok, r.text
     apps = call("GET", "/api/admin/riders", ADMIN)["applications"]
     a = next(x for x in apps if x["phone"] == "7000012345")
-    call("POST", f"/api/admin/rider-apps/{a['id']}/approve", ADMIN, json={"territory_id": "T5", "rate": 10})
+    assert {"Driving licence", "Vehicle RC", "Vehicle insurance"} <= set(a["docs"])
+    # applying does not make a rider; approval does, with a password login
+    assert not any(x["phone"] == "7000012345" for x in call("GET", "/api/admin/riders", ADMIN)["riders"])
+    ok = call("POST", f"/api/admin/rider-apps/{a['id']}/approve", ADMIN, json={"territory_id": "T5", "rate": 10})
     assert any(x["name"] == "Test Rider" and x["territory_id"] == "T5" for x in call("GET", "/api/admin/riders", ADMIN)["riders"])
+    r = requests.post(B + "/api/auth/password-login", json={"ident": "7000012345", "password": ok["password"]})
+    assert r.ok and r.json()["user"]["role"] == "rider"
 
 
 def test_admin_views_and_exports():
@@ -624,8 +633,9 @@ def test_v6_signup_login_website():
     # Admin makes another login for an existing business, by email; a taken mobile is refused
     labs = call("GET", "/api/admin/signups", ADMIN)["partners"]["lab"]
     lab_a = next(l for l in labs if l["name"] == "Partner Lab A")
+    # (a business number is refused; a patient's own number becomes their second profile, see the v8 test)
     taken = call("POST", "/api/admin/logins", ADMIN, ok=False, json={"kind": "lab", "partner_id": lab_a["id"],
-                                                                     "login_by": "phone", "phone": PATIENT})
+                                                                     "login_by": "phone", "phone": DIST})
     assert "already has" in taken["error"]
     r3 = call("POST", "/api/admin/logins", ADMIN, json={"kind": "lab", "partner_id": lab_a["id"], "name": "Reports desk",
                                                         "login_by": "email", "email": "reports@lab-a.example.com"})
@@ -653,3 +663,66 @@ def test_v6_signup_login_website():
     home = requests.get(B + "/").text
     assert "12,345" in home and "Real Rider" in home and "youtube-nocookie.com/embed/dQw4w9WgXcQ" in home
     assert requests.get(B + "/signup").status_code == 200
+
+
+def test_v8_calls_profiles_invite():
+    """Client demo 19 Dec: Talk with shop (call set-up passes through the server, no numbers shared), Switch profile
+    between a business login and a patient profile on one number, and the invite page for a referral code."""
+    # an open medicine order between Ankit and the partner pharmacy
+    home = call("GET", "/api/patient/home", PATIENT)
+    assert home["ref"]["code"] == "ANKIT250" and home["ref"]["reward"] > 0
+    addr = home["addresses"][0]["id"]
+    mo = call("POST", "/api/patient/meds", PATIENT, data={"request": "Calpol 500, 1 strip", "address_id": str(addr)})
+    offer = "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\n"
+    c = call("POST", "/api/calls", PATIENT, json={"order_id": mo["id"], "offer": offer})
+    assert c["status"] == "ringing" and c["me_caller"] and "98100" not in str(c)
+    assert call("POST", "/api/calls", PATIENT, ok=False, json={"order_id": mo["id"], "offer": offer})["error"]
+    inc = call("GET", "/api/calls/incoming", PHARMACY)["call"]
+    assert inc and inc["id"] == c["id"] and inc["offer"] == offer and inc["order_code"] == mo["code"]
+    assert call("GET", "/api/calls/incoming", DIST)["call"] is None          # another business does not see it
+    assert call("GET", f"/api/calls/{c['id']}", RAVI, ok=False)["error"]     # nor does anyone else
+    call("POST", f"/api/calls/{c['id']}/answer", PHARMACY, json={"answer": "v=0\r\nanswer\r\n"})
+    st = call("GET", f"/api/calls/{c['id']}", PATIENT)
+    assert st["status"] == "live" and st["answer"].startswith("v=0")
+    assert call("POST", f"/api/calls/{c['id']}/end", PHARMACY, json={})["status"] == "ended"
+    # the shop calls back; nobody answers: the patient gets a missed-call notice
+    c2 = call("POST", "/api/calls", PHARMACY, json={"order_id": mo["id"], "offer": offer})
+    assert call("GET", "/api/calls/incoming", PATIENT)["call"]["id"] == c2["id"]
+    call("POST", f"/api/calls/{c2['id']}/end", PHARMACY, json={"reason": "no_answer"})
+    assert any("Missed call" in n["title"] for n in call("GET", "/api/notifications", PATIENT)["items"])
+    assert call("GET", "/api/calls/ice", PATIENT)["ice"][0]["urls"]
+    # Switch profile: the pharmacy owner uses the app as a patient on the same number, then switches back
+    prof = call("GET", "/api/me/profiles", PHARMACY)
+    assert prof["can_add_patient"] and len(prof["profiles"]) == 1
+    p = call("POST", "/api/me/patient-profile", PHARMACY)
+    assert p["user"]["role"] == "patient" and p["user"]["phone"] == PHARMACY
+    TOK["pharmacy-as-patient"] = p["token"]
+    ph = call("GET", "/api/patient/home", "pharmacy-as-patient")
+    assert ph["members"][0]["relation"] == "Self" and ph["wallet"] > 0
+    back = call("GET", "/api/me/profiles", "pharmacy-as-patient")
+    shop = next(x for x in back["profiles"] if x["role"] == "distributor")
+    sw = call("POST", "/api/me/switch", "pharmacy-as-patient", json={"user_id": shop["id"]})
+    assert sw["user"]["role"] == "distributor"
+    assert call("POST", "/api/me/switch", PATIENT, ok=False, json={"user_id": shop["id"]})["error"]
+    assert call("POST", "/api/me/switch", ADMIN, ok=False, json={"user_id": shop["id"]})["error"]
+    # a patient whose rider application is approved: one number, two profiles, the password opens the rider side
+    requests.post(B + "/api/auth/request-otp", json={"ident": "7000077777"})
+    otp = requests.post(B + "/api/auth/request-otp", json={"ident": "7000077777"}).json()["demo_otp"]
+    v = requests.post(B + "/api/auth/verify-otp", json={"ident": "7000077777", "otp": otp, "name": "Mohan Lal",
+                                                         "ref_code": "ankit250"}).json()
+    assert v["user"]["role"] == "patient" and v["user"]["referred_by"]
+    r = requests.post(B + "/api/rider/apply", data={"name": "Mohan Lal", "phone": "7000077777", "skill": "transport",
+                                                    "vehicle": "Bike", "area": "Sector 56"},
+                      files={"dl": ("dl.jpg", b"\xff\xd8\xff a", "image/jpeg"), "rc": ("rc.jpg", b"\xff\xd8\xff b", "image/jpeg")})
+    assert r.ok, r.text
+    app_ = next(a for a in call("GET", "/api/admin/riders", ADMIN)["applications"] if a["phone"] == "7000077777")
+    ok = call("POST", f"/api/admin/rider-apps/{app_['id']}/approve", ADMIN, json={"rate": 10})
+    lg = requests.post(B + "/api/auth/password-login", json={"ident": "7000077777", "password": ok["password"]}).json()
+    assert lg["user"]["role"] == "rider" and lg["user"]["phone"] == "7000077777"
+    kinds = {x["role"] for x in requests.get(B + "/api/me/profiles", headers={"Authorization": "Bearer " + lg["token"]}).json()["profiles"]}
+    assert kinds == {"patient", "rider"}
+    # the invite link and the code check
+    assert call("GET", "/api/ref/ankit250")["name"] == "Ankit"
+    assert requests.get(B + "/api/ref/NOPE99").status_code == 404
+    page = requests.get(B + "/r/ANKIT250").text
+    assert "ANKIT250" in page and "referrer=ref%3DANKIT250" in page and "apps.apple.com" in page

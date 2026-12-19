@@ -313,6 +313,7 @@ def make_login(kind, partner_id, name, login_by, phone, email, u):
     from .v5 import hash_pw, new_password
     role, col, title = ROLE_OF[kind]
     email = (email or "").strip().lower()
+    owner = None   # a patient account on the same mobile number, if any
     if login_by == "email":
         if not mailer.valid(email):
             raise HTTPException(400, "Enter a valid email address for the login")
@@ -321,18 +322,22 @@ def make_login(kind, partner_id, name, login_by, phone, email, u):
         phone = _phone(phone)
         if email and not mailer.valid(email):
             raise HTTPException(400, "Enter a valid email address, or leave it empty")
-        ex = q("SELECT * FROM users WHERE phone=?", (phone,), one=True)
+        from .v8 import link_target
+        owner = link_target(phone)
+        ex = None if owner else q("SELECT * FROM users WHERE phone=?", (phone,), one=True)
         if ex:
             raise HTTPException(400, f"{phone} already has a {ex['role']} account. Use another mobile number, or make "
                                      f"the login with an email instead.")
     if email:
         other = user_by_email(email)
-        if other:
+        if other and not (owner and other["id"] == owner["id"]):
             raise HTTPException(400, f"{email} already has an account. Use another email, or make the login with the "
                                      f"mobile number.")
     pw = new_password()
-    uid = x(f"INSERT INTO users(role,name,phone,{col},title,email,password_hash,created) VALUES(?,?,?,?,?,?,?,?)",
-            (role, name[:60], phone, partner_id, title, email, hash_pw(pw), now()))
+    # a patient's own number: the business login becomes the same person's second profile (Switch profile)
+    uid = x(f"INSERT INTO users(role,name,phone,{col},title,email,password_hash,profile_of,created) VALUES(?,?,?,?,?,?,?,?,?)",
+            (role, name[:60], None if owner else phone, partner_id, title, email, hash_pw(pw),
+             owner["id"] if owner else None, now()))
     ident = phone or email
     if email:
         mailer.send(email, f"Your {C.BRAND['name']} login", "Your login details",

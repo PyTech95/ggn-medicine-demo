@@ -56,6 +56,15 @@ SESSION_DAYS = int(env("SESSION_DAYS", "30"))
 TEST_OTP_PHONES = {p.strip() for p in env("TEST_OTP_PHONES", "").split(",") if p.strip()}
 TEST_OTP = env("TEST_OTP", "")
 
+# ---- store pages (invite links open these)
+ANDROID_PACKAGE = env("ANDROID_PACKAGE", "com.pytechdigital.swansetu")
+IOS_APP_ID = env("IOS_APP_ID", "6846518366")
+
+# ---- in-app calls: a TURN relay (coturn with use-auth-secret) helps calls through mobile networks
+TURN_URLS = [u.strip() for u in env("TURN_URLS", "").split(",") if u.strip()]   # e.g. turn:swansetu.com:3478
+TURN_SECRET = env("TURN_SECRET")
+STUN_URLS = [u.strip() for u in env("STUN_URLS", "stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302").split(",") if u.strip()]
+
 # ---- payment gateway (Razorpay)
 RAZORPAY_KEY_ID = env("RAZORPAY_KEY_ID")
 RAZORPAY_KEY_SECRET = env("RAZORPAY_KEY_SECRET")
