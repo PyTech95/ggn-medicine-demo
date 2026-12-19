@@ -267,6 +267,49 @@ def visit_view(v, full=True):
     return v
 
 
+def best_order(start, pts):
+    """Visiting order with the shortest ride: nearest place first, then 2-opt swaps. pts: [(key, lat, lng)]."""
+    pts = [p for p in pts if p[1] is not None]
+    if len(pts) < 2:
+        return [p[0] for p in pts]
+    d = lambda a, b: geo.hav(a[1], a[2], b[1], b[2])
+    cur = (None, start[0], start[1]) if start and start[0] is not None else pts[0]
+    left, path = list(pts), []
+    while left:
+        nxt = min(left, key=lambda p: d(cur, p))
+        path.append(nxt)
+        left.remove(nxt)
+        cur = nxt
+    origin = (None, start[0], start[1]) if start and start[0] is not None else None
+    def length(seq):
+        tot = d(origin, seq[0]) if origin else 0
+        return tot + sum(d(a, b) for a, b in zip(seq, seq[1:]))
+    better = True
+    while better:
+        better = False
+        for i in range(len(path) - 1):
+            for j in range(i + 1, len(path)):
+                cand = path[:i] + path[i:j + 1][::-1] + path[j + 1:]
+                if length(cand) + 1e-9 < length(path):
+                    path, better = cand, True
+    return [p[0] for p in path]
+
+
+def reorder_day(rider_id, day):
+    """Numbers the person's open visits of a day in the shortest-route order from where they are now."""
+    r = q("SELECT lat, lng FROM riders WHERE id=?", (rider_id,), one=True)
+    start = (r["lat"], r["lng"]) if r and r["lat"] is not None else None
+    if not start:
+        dr = q("SELECT start_lat, start_lng FROM rider_days WHERE rider_id=? AND day=?", (rider_id, day), one=True)
+        start = (dr["start_lat"], dr["start_lng"]) if dr and dr["start_lat"] is not None else None
+    vs = q("SELECT v.id, p.lat, p.lng FROM visits v JOIN places p ON p.id=v.place_id WHERE v.rider_id=? AND v.day=? "
+           "AND v.status IN ('planned','on_way') ORDER BY v.seq", (rider_id, day))
+    base = q("SELECT COALESCE(MAX(seq),0) AS m FROM visits WHERE rider_id=? AND day=? AND status NOT IN ('planned','on_way')",
+             (rider_id, day), one=True)["m"]
+    for k, vid in enumerate(best_order(start, [(v["id"], v["lat"], v["lng"]) for v in vs]), 1):
+        x("UPDATE visits SET seq=? WHERE id=?", (base + k, vid))
+
+
 def route_url(stops, origin=None):
     """A Google Maps link that rides through the stops in order (up to 9 waypoints in one link)."""
     pts = [f"{s['lat']},{s['lng']}" for s in stops if s.get("lat") is not None]
@@ -583,10 +626,12 @@ async def assign(req: Request, u=Depends(staff_admin)):
               (pid, rid, u["id"], d, seq0 + made, now()))
     if not made:
         raise HTTPException(400, "Nothing new to assign: these visits are already on the list")
+    if b.get("auto_order", True) and not b.get("verify_rider_id"):
+        reorder_day(rid, d)
     ru = q("SELECT id FROM users WHERE rider_id=? AND role='rider'", (rid,), one=True)
     if ru:
-        notify(ru["id"], "New visits for you", f"{made} visit{'s' if made > 1 else ''} on {d}. Open Visits to see the route.",
-               "#/r/visits")
+        notify(ru["id"], "New visits for you", f"{made} place{'s' if made > 1 else ''} to visit on {d}, numbered in route "
+               "order. Open Visits and tap Route.", "#/r/visits")
     audit(u, "assign_visits", f"{r['name']} {d} {made}")
     return {"ok": True, "made": made}
 

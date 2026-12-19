@@ -850,6 +850,25 @@ def test_v10_one_screen_visits_month_report_and_people_who_leave():
     assert any(r["id"] == sanjay["id"] for r in call("GET", "/api/admin/field", ADMIN)["riders"])
     assert any(p["id"] == sanjay["id"] for p in call("GET", "/api/admin/field-month", ADMIN)["people"])
     call("POST", f"/api/admin/riders/{sanjay['id']}/active", ADMIN, json={"active": True})
+    # Admin adds known places (Google Maps link) and assigns them; they come back in the shortest-route order
+    links = {"North Lab": "https://www.google.com/maps/place/x/@28.5000,77.0400,17z", "Middle Lab": "28.4800, 77.0400",
+             "South Lab": "https://maps.google.com/?q=28.4600,77.0400"}
+    ids = {n: call("POST", "/api/admin/places/add", ADMIN, json={"name": n, "kind": "lab", "sector": "Sector 12", "link": l})["id"]
+           for n, l in links.items()}
+    assert "Google Maps link" in call("POST", "/api/admin/places/add", ADMIN, ok=False, json={"name": "No pin"})["error"]
+    vik = next(r for r in call("GET", "/api/admin/riders", ADMIN)["riders"] if r["phone"] == VIKRAM)
+    a = call("POST", "/api/admin/field/assign", ADMIN, json={"rider_id": vik["id"], "day": call("GET", "/api/rider/field", VIKRAM)["day"],
+                                                             "place_ids": [ids["North Lab"], ids["South Lab"], ids["Middle Lab"]]})
+    assert a["made"] == 3
+    todo = [v["place"]["name"] for v in call("GET", "/api/rider/field", VIKRAM)["visits"] if v["status"] == "planned" and v["place"]["sector"] == "Sector 12"]
+    assert todo in (["North Lab", "Middle Lab", "South Lab"], ["South Lab", "Middle Lab", "North Lab"]), todo
+    assert any("route order" in n["body"] for n in call("GET", "/api/notifications", VIKRAM)["items"])
+    # photos keep their kind: front of the place and the meeting
+    hv = {"Authorization": "Bearer " + login(VIKRAM)}
+    r3 = post(hv, {**base, "place_id": str(ids["Middle Lab"]), "lat": "28.48", "lng": "77.04", "kinds": "front,meeting"},
+              files=[("photos", jpg), ("photos", ("m.jpg", b"\xff\xd8\xff meet", "image/jpeg"))])
+    assert r3.ok, r3.text
+    assert [p["kind"] for p in r3.json()["photos"]] == ["front", "meeting"]
 
 
 def test_v9_clinics_join_through_their_lab():

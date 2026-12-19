@@ -484,3 +484,7 @@ a.bcard { text-decoration: none; color: inherit; display: flex; }
   background: #1F2933; color: #fff; font-size: 15px; line-height: 1; cursor: pointer; }
 .fbar .in { margin: 0; }
 a.bcard > .row { flex: 1; min-width: 0; }
+.vnum { flex: none; width: 28px; height: 28px; border-radius: 50%; background: #FDF3E1; color: #8A5A0B; font-weight: 700;
+  display: inline-flex; align-items: center; justify-content: center; font-size: 13px; }
+.qph-btns { display: flex; flex-direction: column; gap: 8px; }
+.qth span { position: absolute; left: 4px; bottom: 4px; background: rgba(0,0,0,.6); color: #fff; font-size: 10.5px; padding: 1px 6px; border-radius: 6px; }

@@ -22,7 +22,7 @@ riderVisits = async function () {
   const st = d.stats, day = st.day;
   if (day && !day.end_ts) { appLock(10); S.gpsWanted = true; startGps(); }
   const open = d.visits.filter(v => !['done', 'cancelled'].includes(v.status)), done = d.visits.filter(v => v.status === 'done');
-  const todo = v => `<a class="card bcard visit" href="${v.kind === 'verification' ? '#/r/v/' + v.id : '#/r/visits/new/' + v.place_id}"><div class="row"><div class="grow"><b>${esc(v.place ? v.place.name : 'Place')}</b>
+  const todo = (v, i) => `<a class="card bcard visit" href="${v.kind === 'verification' ? '#/r/v/' + v.id : '#/r/visits/new/' + v.place_id}"><div class="row"><span class="vnum">${i + 1}</span><div class="grow"><b>${esc(v.place ? v.place.name : 'Place')}</b>
       <div class="tiny muted">${esc(v.place ? v.place.kind_label + (v.place.sector ? ' · ' + v.place.sector : '') : '')}${v.kind === 'verification' ? ' · <b>Check visit</b>' : ' · Assigned'}</div></div><span class="pill amber">To visit</span></div></a>`;
   const sent = v => `<a class="card bcard visit" href="#/r/v/${v.id}"><div class="row"><div class="grow"><b>${esc(v.place ? v.place.name : 'Place')}</b>
       <div class="tiny muted">${fmtTime(v.done_at)} · ${esc(v.contact_name || '')}${v.outcome_label || v.verify_label ? ' · ' + esc(v.outcome_label || v.verify_label) : ''}</div></div><span class="pill green">Sent</span></div></a>`;
@@ -31,7 +31,7 @@ riderVisits = async function () {
       <div class="stat-row mt"><div><b>${st.visits_done}</b><span>visits</span></div><div><b>${st.jobs}</b><span>jobs</span></div><div><b>${st.km}</b><span>km</span></div><div><b>${fmtMin(st.moving_min)}</b><span>moving</span></div></div></div>`
     : `<div class="card hl"><h3>Start your day</h3><p class="small">A selfie marks your attendance. Then tap + at every place you visit.</p><button class="btn green block" onclick="startDay()">Start my day</button></div>`}
     <button class="btn block big-btn qv-new" onclick="plusVisit()">+ New visit</button>
-    ${open.length ? `<div class="sec">To visit today · ${open.length}</div>${open.map(todo).join('')}` : ''}
+    ${open.length ? `<div class="sec">To visit today · ${open.length} · in route order</div>${d.route_url ? `<a class="btn ghost block mb" href="${esc(d.route_url)}" target="_blank" rel="noopener">Route in Google Maps (1 → ${open.length})</a>` : ''}${open.map(todo).join('')}` : ''}
     <div class="sec">Sent today · ${done.length}</div>${done.map(sent).join('') || '<div class="card small muted">No visits yet today. At the place, tap + and fill in one screen.</div>'}
     <a class="btn ghost block mt" href="#/r/visits/mine">My visits (all days)</a>
     <p class="tiny muted center mt">A place visited by anyone in the last ${d.revisit_days} days shows who went and when, and is not visited again until then.</p>
@@ -57,10 +57,11 @@ async function newVisit(placeId) {
       <div id="qnewf"><label class="f">Type</label><div class="wrapchips" id="qk">${kinds}</div>
       <label class="f" for="qa">Address or sector</label><input class="in" id="qa" placeholder="Shop number, market, sector" maxlength="200"></div>
       <div id="qloc" class="qloc tiny muted mt">Getting your location…</div></div>
-    <div class="card"><h3>Photos</h3><div class="thumbs" id="qth"></div>
-      <label class="btn block mt" id="qph">Take photo<input class="hide" type="file" accept="image/*" capture="environment" onchange="addVisitPhoto(this)"></label>
-      <label class="chk mt"><input type="checkbox" id="qnp"><div>Photo not allowed here</div></label>
-      <p class="tiny muted">Front of the place first, then letterhead, visiting card or rate list.</p></div>
+    <div class="card" id="qph"><h3>Photos</h3><div class="thumbs" id="qth"></div>
+      <div class="qph-btns mt"><label class="btn">Front of the place<input class="hide" type="file" accept="image/*" capture="environment" onchange="addVisitPhoto(this,'front')"></label>
+      <label class="btn ghost">Photo of the meeting<input class="hide" type="file" accept="image/*" capture="environment" onchange="addVisitPhoto(this,'meeting')"></label>
+      <label class="btn ghost">More: card, letterhead<input class="hide" type="file" accept="image/*" capture="environment" onchange="addVisitPhoto(this,'other')"></label></div>
+      <label class="chk mt"><input type="checkbox" id="qnp"><div>Photo not allowed here</div></label></div>
     <div class="card"><h3>Who you met</h3><div class="row gap"><div class="grow"><label class="f" for="qc">Name *</label><input class="in" id="qc" maxlength="60" autocomplete="off"></div>
       <div class="grow"><label class="f" for="qp">Mobile *</label><input class="in" id="qp" inputmode="tel" maxlength="13" autocomplete="off"></div></div></div>
     <div class="card"><h3>What was discussed</h3>
@@ -132,18 +133,19 @@ function shrinkPhoto(file) {
     }).catch(() => res(file));
   });
 }
-async function addVisitPhoto(input) {
+const PH_KIND = { front: 'Front', meeting: 'Meeting', other: 'More' };
+async function addVisitPhoto(input, kind) {
   const f = input.files[0]; input.value = '';
   if (!f) return;
   if (S.qv.photos.length >= 8) return toast('Up to 8 photos per visit', 'err');
   const b = await shrinkPhoto(f);
-  S.qv.photos.push(b);
+  S.qv.photos.push({ b, kind });
+  S.qv.photos.sort((x, y) => ['front', 'meeting', 'other'].indexOf(x.kind) - ['front', 'meeting', 'other'].indexOf(y.kind));
   $('#qnp').checked = false;
   qvThumbs();
 }
 function qvThumbs() {
-  $('#qth').innerHTML = S.qv.photos.map((b, i) => `<div class="qth"><img src="${URL.createObjectURL(b)}" alt="${i ? 'Photo ' + (i + 1) : 'Front of the place'}"><button type="button" aria-label="Remove photo" onclick="S.qv.photos.splice(${i},1);qvThumbs()">×</button></div>`).join('');
-  $('#qph').firstChild.textContent = S.qv.photos.length ? 'Take another photo' : 'Take photo';
+  $('#qth').innerHTML = S.qv.photos.map((p, i) => `<div class="qth"><img src="${URL.createObjectURL(p.b)}" alt="${PH_KIND[p.kind]} photo"><span>${PH_KIND[p.kind]}</span><button type="button" aria-label="Remove photo" onclick="S.qv.photos.splice(${i},1);qvThumbs()">×</button></div>`).join('');
 }
 async function qvRecord() {
   const b = $('#qrec');
@@ -193,7 +195,8 @@ async function sendVisit() {
   fd.append('contact_name', c); fd.append('contact_phone', ph); fd.append('notes', $('#qt').value);
   fd.append('outcome', S.qv.out); fd.append('follow_up', $('#qfu').classList.contains('hide') ? '' : $('#qfd').value);
   if ($('#qnp').checked && !S.qv.photos.length) fd.append('photo_not_allowed', '1');
-  S.qv.photos.forEach((b, i) => fd.append('photos', b, `photo${i + 1}.jpg`));
+  S.qv.photos.forEach((p, i) => fd.append('photos', p.b, `${p.kind}${i + 1}.jpg`));
+  if (S.qv.photos.length) fd.append('kinds', S.qv.photos.map(p => p.kind).join(','));
   if (S.qv.voice) fd.append('voice', S.qv.voice.blob, `voice.${S.qv.voice.ext}`);
   const btn = $('#qgo'); btn.disabled = true; btn.textContent = 'Sending…';
   const v = await act(() => api('POST', '/api/rider/visits/quick', undefined, fd), 'Visit submitted');
@@ -213,12 +216,79 @@ async function myVisits(month) {
     <a class="btn ghost block mt" href="#/r/visits">Back to Visits</a>`;
 }
 
+/* ------------------------------------------------------------ Admin: assigning in route order, places */
+async function fieldPeople() {
+  if (!S.fdl) S.fdl = await api('GET', '/api/admin/field').catch(() => ({ riders: [] }));
+  return S.fdl.riders.filter(r => r.active !== 0);
+}
+personOptions = function (sel) { return ((S.fdl && S.fdl.riders) || []).filter(r => r.active !== 0).map(r => `<option value="${r.id}" ${r.id === sel ? 'selected' : ''}>${esc(r.name)}</option>`).join(''); };
+assignVisits = async function (rid) {
+  await fieldPeople();
+  const pl = await api('GET', '/api/admin/places').catch(() => ({ places: [] }));
+  S.fpl = pl.places;
+  const day = (S.cfg && S.cfg.today) || new Date().toISOString().slice(0, 10);
+  modal(`<h3>Assign visits</h3><div class="row gap"><div class="grow"><label class="f" for="avr">Person</label><select class="in" id="avr">${personOptions(rid || (S.fd && S.fd.rid))}</select></div>
+      <div><label class="f" for="avd">Day</label><input class="in" type="date" id="avd" value="${esc(S.fd && S.fd.day > day ? S.fd.day : day)}"></div></div>
+    <label class="f" for="avq">Places</label><input class="in" id="avq" placeholder="Search name or sector, e.g. Sector 12">
+    <div id="avl" class="pick-list"></div>
+    <label class="chk mt"><input type="checkbox" id="avo" checked><div>Put them in the shortest route order (from where the person is)<div class="tiny muted">Untick to keep the order you ticked them in.</div></div></label>
+    <p class="tiny muted">A place that is not in the list yet: add it from Places, or tell the person the area; they add it when they get there.</p>
+    <div class="sheet-foot"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn grow" id="avgo">Assign</button></div>`, { wide: true });
+  const picked = [];
+  const draw = () => {
+    const t = ($('#avq').value || '').toLowerCase();
+    $('#avl').innerHTML = S.fpl.filter(p => !t || (p.name + ' ' + p.sector + ' ' + (p.address || '')).toLowerCase().includes(t)).slice(0, 120).map(p => `<label class="chk ${picked.includes(p.id) ? 'on' : ''}"><input type="checkbox" value="${p.id}" ${picked.includes(p.id) ? 'checked' : ''}>
+      <div><b>${esc(p.name)}</b>${picked.includes(p.id) ? ` <span class="pill teal">${picked.indexOf(p.id) + 1}</span>` : ''}<div class="tiny muted">${esc(p.kind_label)} · ${esc(p.sector || p.address || '')}${p.last_visit ? ` · last ${fmtDay(p.last_visit.on)} by ${esc(p.last_visit.by)}` : ''}${p.blocked ? ' · <span class="warn-t">visited in the last days</span>' : ''}</div></div></label>`).join('') || '<div class="small muted">No places found. Add them from Places.</div>';
+  };
+  $('#avq').oninput = draw; draw();
+  $('#avl').addEventListener('change', e => { const id = +e.target.value; const i = picked.indexOf(id); if (e.target.checked && i < 0) picked.push(id); if (!e.target.checked && i >= 0) picked.splice(i, 1); draw(); });
+  $('#avgo').onclick = async () => {
+    if (!picked.length) return toast('Tick the places to visit', 'err');
+    const r = await act(() => api('POST', '/api/admin/field/assign', { rider_id: +$('#avr').value, day: $('#avd').value, place_ids: picked, auto_order: $('#avo').checked }));
+    if (r) { toast(`${r.made} visit${r.made > 1 ? 's' : ''} assigned${$('#avo').checked ? ' in route order' : ''}. The person gets a notification.`); const d = $('#avd').value, who = +$('#avr').value; closeModal(); S.fd = { day: d, rid: who }; S.fdTab = 'day'; adminField(); }
+  };
+};
+fieldPlaces = async function () {
+  const d = await act(() => api('GET', '/api/admin/places')); if (!d) return;
+  S.fpl = d.places;
+  modal(`<div class="row"><h3>Places · ${d.places.length}</h3><div class="row gap"><button class="btn sm" onclick="placeNew()">+ Add a place</button><button class="btn sm plain" onclick="closeModal()">Close</button></div></div>
+    <input class="in mt" id="fpq" placeholder="Search name or sector">
+    <div class="scroll-x"><table class="tbl"><thead><tr><th>Place</th><th>Type</th><th>Last visit</th><th>Visits</th><th>Map</th></tr></thead><tbody id="fpb"></tbody></table></div>`, { wide: true });
+  const draw = () => {
+    const t = ($('#fpq').value || '').toLowerCase();
+    $('#fpb').innerHTML = S.fpl.filter(p => !t || (p.name + ' ' + p.sector + ' ' + (p.address || '')).toLowerCase().includes(t)).map(p => `<tr><td><b>${esc(p.name)}</b><div class="tiny muted">${esc(p.sector || p.address || '')}${p.contact_name ? ' · ' + esc(p.contact_name) : ''}${p.phone ? ' · ' + esc(p.phone) : ''}</div></td><td class="small">${esc(p.kind_label)}</td>
+      <td class="small">${p.last_visit ? `${fmtDay(p.last_visit.on)} · ${esc(p.last_visit.by)}${p.last_visit.outcome ? '<div class="tiny muted">' + esc(p.last_visit.outcome) + '</div>' : ''}` : '—'}</td><td>${p.visits}</td>
+      <td>${p.lat != null ? `<a class="small" target="_blank" rel="noopener" href="${mapsAt(p.lat, p.lng)}">Google Maps</a>` : '—'}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No places yet.</td></tr>';
+  };
+  $('#fpq').oninput = draw; draw();
+};
+function placeNew() {
+  modal(`<h3>Add a place</h3>
+    <label class="f" for="npn">Name</label><input class="in" id="npn" maxlength="80" placeholder="e.g. City Path Lab">
+    <div class="row gap"><div class="grow"><label class="f" for="npk">Type</label><select class="in" id="npk">${Object.entries(QV_KINDS).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select></div>
+      <div class="grow"><label class="f" for="nps">Sector</label><input class="in" id="nps" placeholder="Sector 12"></div></div>
+    <label class="f" for="npa">Address</label><input class="in" id="npa" placeholder="Shop number, market">
+    <div class="row gap"><div class="grow"><label class="f" for="npc">Contact person</label><input class="in" id="npc"></div><div class="grow"><label class="f" for="npp">Mobile</label><input class="in" id="npp" inputmode="tel" maxlength="13"></div></div>
+    <label class="f" for="npl">Location: paste the Google Maps link, or tap the place on the map</label><input class="in" id="npl" placeholder="https://www.google.com/maps/…@28.47,77.04">
+    <div id="npmap" class="map mt" style="height:240px"></div><div id="npll" class="tiny muted mt"></div>
+    <div class="sheet-foot"><button class="btn ghost" onclick="fieldPlaces()">Back</button><button class="btn grow" id="npgo">Add the place</button></div>`, { wide: true });
+  S.npll = null;
+  pickLocation('npmap', null, (la, ln) => { S.npll = [la, ln]; $('#npll').textContent = `Pin: ${la.toFixed(5)}, ${ln.toFixed(5)}`; });
+  $('#npgo').onclick = async () => {
+    const b = { name: $('#npn').value, kind: $('#npk').value, sector: $('#nps').value, address: $('#npa').value, contact_name: $('#npc').value, phone: $('#npp').value, link: $('#npl').value };
+    if (S.npll && !b.link.trim()) { b.lat = S.npll[0]; b.lng = S.npll[1]; }
+    const p = await act(() => api('POST', '/api/admin/places/add', b), 'Place added');
+    if (p) fieldPlaces();
+  };
+}
+
 /* ------------------------------------------------------------ Admin: list, month report, day map */
 const fieldDay = adminField;
 adminField = async function () {
   S.fdTab = S.fdTab || 'list';
   if (S.fdTab === 'day') { const p = fieldDay(); fieldTabs(); return p; }
-  $('#adm').innerHTML = `<div class="d-head"><div><h1>Field visits</h1><div class="muted">Every visit is kept here, also after a person leaves.</div></div></div><div id="fdtabs"></div><div id="fdb" class="mt">Loading…</div>`;
+  $('#adm').innerHTML = `<div class="d-head"><div><h1>Field visits</h1><div class="muted">Every visit is kept here, also after a person leaves.</div></div>
+    <div class="row gap"><button class="btn" onclick="assignVisits()">Assign visits</button><button class="btn ghost" onclick="fieldPlaces()">Places</button></div></div><div id="fdtabs"></div><div id="fdb" class="mt">Loading…</div>`;
   fieldTabs();
   if (S.fdTab === 'month') return fieldMonth();
   return fieldList();
@@ -290,7 +360,7 @@ async function fieldMonth(rid) {
   } else {
     $('#fdb').innerHTML = `${head}<div class="panel mt"><div class="scroll-x"><table class="tbl"><thead><tr><th>Person</th><th>Days</th><th>Km</th><th>Moving</th><th>Stopped</th><th>Visits</th><th>Places</th><th>Jobs</th><th></th></tr></thead><tbody>
       ${d.people.map(p => `<tr><td><b>${esc(p.name)}</b>${p.active ? '' : ' <span class="pill grey">left</span>'}<div class="tiny muted">${esc(p.phone || '')}</div></td><td>${p.days}</td><td>${p.km}</td><td class="small">${fmtMin(p.moving_min)}</td><td class="small">${fmtMin(p.idle_min)}</td><td><b>${p.visits}</b></td><td>${p.places}</td><td>${p.jobs}</td>
-        <td><button class="btn sm ghost" onclick="fieldMonth(${p.id})">Day by day</button></td></tr>`).join('') || '<tr><td colspan="9" class="muted">Nobody yet.</td></tr>'}</tbody></table></div>
+        <td class="nowrap"><button class="btn sm ghost" onclick="fieldMonth(${p.id})">Day by day</button>${p.active ? ` <button class="btn sm plain" onclick="assignVisits(${p.id})">Assign</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="9" class="muted">Nobody yet.</td></tr>'}</tbody></table></div>
       <div class="pb tiny muted">Km is counted from the phone's location while the app is open; when the app was closed on the way, the straight distance between the two places is counted.</div></div>`;
   }
   $('#fmm').onchange = e => { S.fmm = e.target.value; fieldMonth(rid); };

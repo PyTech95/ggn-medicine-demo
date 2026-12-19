@@ -15,7 +15,7 @@ import shutil
 import sqlite3
 from datetime import date, datetime, timedelta
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 
 from . import config as C
@@ -64,7 +64,7 @@ def _month(m):
 async def quick_visit(place_id: str = Form(""), name: str = Form(""), kind: str = Form("clinic"), address: str = Form(""),
                       lat: str = Form(""), lng: str = Form(""), acc: str = Form(""), contact_name: str = Form(""),
                       contact_phone: str = Form(""), notes: str = Form(""), outcome: str = Form(""),
-                      follow_up: str = Form(""), photo_not_allowed: str = Form(""),
+                      follow_up: str = Form(""), photo_not_allowed: str = Form(""), kinds: str = Form(""),
                       photos: list[UploadFile] | None = File(None), voice: UploadFile | None = File(None),
                       u=Depends(auth)):
     r = _rider(u)
@@ -118,8 +118,10 @@ async def quick_visit(place_id: str = Form(""), name: str = Form(""), kind: str 
         vid = x("INSERT INTO visits(place_id,rider_id,kind,status,day,seq,created) VALUES(?,?,'marketing','planned',?,?,?)",
                 (p["id"], r["id"], d, seq, t))
     saved = []
+    kl = [k.strip() for k in kinds.split(",")] if kinds else []
     for i, f in enumerate(files):
-        saved.append({"name": await _save(f, "visit", vid), "kind": "front" if i == 0 else "other", "ts": t})
+        k = kl[i] if i < len(kl) and kl[i] in ("front", "meeting", "other") else ("front" if i == 0 else "other")
+        saved.append({"name": await _save(f, "visit", vid), "kind": k, "ts": t})
     vname = ""
     if voice is not None and voice.filename:
         vname = await _save(voice, "voice", vid, (".webm", ".ogg", ".m4a", ".mp4", ".aac", ".mp3", ".wav", ".3gp", ".caf"))
@@ -155,6 +157,20 @@ def my_visits(month: str = "", r=Depends(rider_dep)):
     total = q("SELECT COUNT(*) AS n FROM visits WHERE rider_id=? AND status='done'", (r["id"],), one=True)["n"]
     return {"month": m0.isoformat()[:7], "count": len(rows), "total": total,
             "days": [{"day": k, "visits": v} for k, v in sorted(days.items(), reverse=True)]}
+
+
+@router.post("/api/admin/places/add")
+async def admin_add_place(req: Request, u=Depends(staff_admin)):
+    b = await req.json()
+    if _float(b.get("lat")) is None:
+        from .v5 import parse_maps_link
+        ll = parse_maps_link(b.get("link"))
+        if not ll:
+            raise HTTPException(400, "Add the location: paste the Google Maps link with the pin, or tap the place on the map")
+        b["lat"], b["lng"] = ll
+    p = create_place(b, u)
+    audit(u, "add_place", p["name"])
+    return place_view(p)
 
 
 # ------------------------------------------------------------------ admin: all visits, the month report, CSV
