@@ -10,6 +10,9 @@ const QV_OUT = { wants_join: 'Wants to join', interested: 'Interested', follow_u
 const monthOf = d => (d || (S.cfg && S.cfg.today) || new Date().toISOString().slice(0, 10)).slice(0, 7);
 const monthLabel = m => new Date(m + '-15T12:00:00+05:30').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
 const shiftMonth = (m, n) => { const d = new Date(m + '-15T12:00:00Z'); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 7); };
+// app builds before Android 3.2 / iPhone 1.1 have no microphone permission (on iPhone asking would close the app)
+const canRecord = () => !!window.MediaRecorder && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) && !(/SwansetuApp/.test(navigator.userAgent) && !/calls\/1/.test(navigator.userAgent));
+const recHint = () => /SwansetuApp/.test(navigator.userAgent) && !/calls\/1/.test(navigator.userAgent) ? '<div class="tiny muted">To record here, update the app. You can write notes instead.</div>' : '';
 const mapsAt = (la, ln) => `https://www.google.com/maps?q=${(+la).toFixed(6)},${(+ln).toFixed(6)}`;
 
 /* ------------------------------------------------------------ rider: the Visits tab */
@@ -65,7 +68,7 @@ async function newVisit(placeId) {
     <div class="card"><h3>Who you met</h3><div class="row gap"><div class="grow"><label class="f" for="qc">Name *</label><input class="in" id="qc" maxlength="60" autocomplete="off"></div>
       <div class="grow"><label class="f" for="qp">Mobile *</label><input class="in" id="qp" inputmode="tel" maxlength="13" autocomplete="off"></div></div></div>
     <div class="card"><h3>What was discussed</h3>
-      <div id="qvoice">${window.MediaRecorder ? '<button type="button" class="btn ghost block" id="qrec" onclick="qvRecord()">Record voice note</button>' : ''}
+      <div id="qvoice">${canRecord() ? '<button type="button" class="btn ghost block" id="qrec" onclick="qvRecord()">Record voice note</button>' : recHint()}
       <label class="btn ghost block mt">Add a voice file<input class="hide" type="file" accept="audio/*" capture onchange="qvVoiceFile(this)"></label></div>
       <label class="f" for="qt">Notes</label><textarea class="in" id="qt" rows="3" placeholder="What they said, what they need, rates asked" maxlength="2000"></textarea></div>
     <div class="card"><h3>How did it go? *</h3><div class="wrapchips" id="qo">${outs}</div>
@@ -175,7 +178,7 @@ function qvVoiceShow() {
     <button type="button" class="btn sm plain" onclick="S.qv.voice=null;newVoiceButtons()">Delete and record again</button>`;
 }
 function newVoiceButtons() {
-  $('#qvoice').innerHTML = `${window.MediaRecorder ? '<button type="button" class="btn ghost block" id="qrec" onclick="qvRecord()">Record voice note</button>' : ''}
+  $('#qvoice').innerHTML = `${canRecord() ? '<button type="button" class="btn ghost block" id="qrec" onclick="qvRecord()">Record voice note</button>' : recHint()}
     <label class="btn ghost block mt">Add a voice file<input class="hide" type="file" accept="audio/*" capture onchange="qvVoiceFile(this)"></label>`;
 }
 async function sendVisit() {

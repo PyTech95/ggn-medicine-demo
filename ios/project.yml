@@ -53,7 +53,7 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         NSCameraUsageDescription: The camera scans sample-box QR codes and takes photos of prescriptions and deliveries.
         NSPhotoLibraryUsageDescription: Choose a prescription or report photo to upload.
-        NSMicrophoneUsageDescription: The microphone is used only during a call you start or answer with a medical shop or customer in the app.
+        NSMicrophoneUsageDescription: The microphone is used for calls you start or answer with a medical shop or customer, and for voice notes you record about a visit.
         NSLocationWhenInUseUsageDescription: Your location shows labs and medical shops near you, pins the collection or delivery address and, for riders, shows operations where you are on a job.
         LSApplicationQueriesSchemes: [tel, mailto, upi, phonepe, paytmmp, tez, gpay]
         NSFaceIDUsageDescription: Face ID keeps your reports and bookings private when you turn on the app lock.
@@ -98,7 +98,7 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         NSCameraUsageDescription: The camera scans sample-box QR codes and takes photos of prescriptions and deliveries.
         NSPhotoLibraryUsageDescription: Choose a prescription or report photo to upload.
-        NSMicrophoneUsageDescription: The microphone is used only during a call you start or answer with a medical shop or customer in the app.
+        NSMicrophoneUsageDescription: The microphone is used for calls you start or answer with a medical shop or customer, and for voice notes you record about a visit.
         NSLocationWhenInUseUsageDescription: Your location shows labs and medical shops near you, pins the collection or delivery address and, for riders, shows operations where you are on a job.
         LSApplicationQueriesSchemes: [tel, mailto, upi, phonepe, paytmmp, tez, gpay]
         NSFaceIDUsageDescription: Face ID keeps your jobs and patient details private when you turn on the app lock.
