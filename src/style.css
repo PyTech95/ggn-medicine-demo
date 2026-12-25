@@ -49,3 +49,4 @@ footer{background:var(--ink);color:#fff;padding:3rem 0}footer a{color:#fff}foote
 @media(max-width:440px){.paths b{font-size:1.08rem}.paths a{padding:1.1rem 1rem}.search{flex-direction:column}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 nav.main a.btn{padding:.6rem 1.2rem;text-decoration:none}nav.main a.btn:hover{text-decoration:none}
+.edit{display:grid;grid-template-columns:1fr 1fr;gap:clamp(1.5rem,4vw,3rem);align-items:start}.prev{border:1px solid var(--line);border-top:5px solid var(--red);border-radius:var(--r);padding:1.5rem;overflow-wrap:anywhere}.prev h3{font-size:1.6rem}@media(max-width:860px){.edit{grid-template-columns:1fr}}
