@@ -1,5 +1,5 @@
 /* Shared demo data. Everything stays in this browser (localStorage); nothing is sent anywhere. */
-const KEY='lund-demo-2';let MEM=null;
+const KEY='lund-demo-3';let MEM=null;
 const day=n=>{const d=new Date(Date.now()+n*864e5);return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
 const SEED=()=>({role:'',news:{},prog:{},hero:'hero',banner:{on:false,kind:'info',text:'The JOY Drive is open. Drop off new, unwrapped gifts at 50 Joy Drive.'},
  events:[{id:'lake',t:'Lund by the Lake',date:'2027-05-06',time:'17:30',place:'Hula, 50 Lakeside Ave, Burlington',s:'An evening to celebrate families, with stories from the people Lund works with.',cap:240,a:'lake',st:'published',note:'Time and number of seats are examples.'}],
