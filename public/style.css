@@ -5,7 +5,7 @@
 body{margin:0;font:400 1.0625rem/1.6 "Libre Franklin",Arial,sans-serif;color:var(--ink);background:#fff;overflow-x:clip}
 h1,h2,h3,.fig b,.brand{font-family:var(--d)}h1,h2,h3{line-height:1.08;margin:0 0 .5em;text-wrap:balance;color:var(--deep)}
 h1{font-size:clamp(2.3rem,5.2vw,4.2rem);font-weight:800;letter-spacing:-.02em}h2{font-size:clamp(1.75rem,3.6vw,2.75rem);font-weight:750;letter-spacing:-.012em}h3{font-size:1.32rem;font-weight:700}
-p{margin:0 0 1em;max-width:66ch}a{color:var(--red);text-underline-offset:.2em}img{max-width:100%;height:auto;display:block}
+p{margin:0 0 1em;max-width:66ch;overflow-wrap:anywhere}a{color:var(--red);text-underline-offset:.2em}img{max-width:100%;height:auto;display:block}
 :focus-visible{outline:3px solid #1457b8;outline-offset:3px;border-radius:6px}[hidden]{display:none!important}
 .wrap{width:min(1200px,100% - 2.5rem);margin-inline:auto}.i{width:1.35em;height:1.35em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .skip{position:absolute;left:-999px}.skip:focus{left:1rem;top:1rem;background:#fff;padding:.8rem 1rem;z-index:99}
