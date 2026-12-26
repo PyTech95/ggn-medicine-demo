@@ -394,7 +394,7 @@ details summary { cursor: pointer; color: var(--teal); padding: 6px 0; }
 details summary { cursor: pointer; }
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 /* v6: sign up and log in */
-a.bcard { text-decoration: none; color: inherit; display: flex; }
+a.bcard { text-decoration: none; color: inherit; display: flex; flex-direction: column; align-items: stretch; }
 .big-btn { min-height: 52px; font-size: 16px; }
 .block-tabs { display: flex; width: 100%; }
 .block-tabs button { flex: 1; padding: 10px 8px; font-size: 13.5px; }
@@ -488,3 +488,4 @@ a.bcard > .row { flex: 1; min-width: 0; }
   display: inline-flex; align-items: center; justify-content: center; font-size: 13px; }
 .qph-btns { display: flex; flex-direction: column; gap: 8px; }
 .qth span { position: absolute; left: 4px; bottom: 4px; background: rgba(0,0,0,.6); color: #fff; font-size: 10.5px; padding: 1px 6px; border-radius: 6px; }
+.toast, .toast.ok, .toast.err { color: #fff; }
