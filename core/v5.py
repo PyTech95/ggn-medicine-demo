@@ -16,8 +16,8 @@ from . import geo
 from . import integrations as I
 from . import mailer
 from .auth import auth, digits, need, need_staff, new_session, parse_ident, user_by_email
-from .common import (IST, abs_url, code4, event, file_url, fmt_ts, get_b, next_code, notify, notify_role, notify_rider,
-                     report_url, rupee, today_ist, token, track_url, upd, user_email)
+from .common import (IST, abs_url, code4, event, file_url, flags, fmt_ts, get_b, next_code, notify, notify_role,
+                     notify_rider, num, report_url, rupee, set_flags, today_ist, token, track_url, upd, user_email)
 from .db import audit, jl, now, q, set_setting, setting, setting_raw, update, x
 from .views import booking_view
 
@@ -849,8 +849,11 @@ async def b2b_new(req: Request, u=Depends(auth)):
     items = []
     for it in b.get("items") or []:
         p = q("SELECT * FROM products WHERE id=? AND dist_id=? AND active=1", (it.get("product_id"), dist["id"]), one=True)
-        qty = int(it.get("qty") or 0)
+        qty = num(it.get("qty"))
         if p and qty > 0:
+            if qty > (p["stock"] or 0):
+                raise HTTPException(400, f"{p['name']}: {dist['name']} has {max(0, p['stock'] or 0)} in stock. "
+                                         f"Order that many or fewer.")
             items.append({"product_id": p["id"], "name": p["name"], "pack": p["pack"], "qty": qty,
                           "rate": p["rate"] or p["mrp"], "cold": p["cold_chain"]})
     if not items:
@@ -867,7 +870,7 @@ async def b2b_new(req: Request, u=Depends(auth)):
     return q("SELECT * FROM b2b_orders WHERE id=?", (oid,), one=True)
 
 
-def _b2b_view(o):
+def _b2b_view(o, shop_view=False):
     o = dict(o)
     o["items"] = jl(o["items"])
     o["shop"] = q("SELECT id, name, sector, phone FROM distributors WHERE id=?", (o["shop_id"],), one=True)
@@ -875,6 +878,9 @@ def _b2b_view(o):
     if o.get("booking_id"):
         bk = get_b(o["booking_id"])
         o["delivery"] = {"code": bk["code"], "status": bk["status"], "track": track_url(bk)} if bk else None
+        # the shop receiving the goods tells this OTP to the rider at the counter
+        if bk and shop_view and bk["status"] not in ("DELIVERED", "CANCELLED", "RETURNED", "RETURNING"):
+            o["delivery"]["otp"] = bk["pod_otp"]
     return o
 
 
@@ -882,7 +888,8 @@ def _b2b_view(o):
 def b2b_list(u=Depends(auth)):
     d = _dist_user(u)
     col = "shop_id" if d["retail"] else "dist_id"
-    return [_b2b_view(o) for o in q(f"SELECT * FROM b2b_orders WHERE {col}=? ORDER BY id DESC LIMIT 80", (d["id"],))]
+    return [_b2b_view(o, bool(d["retail"])) for o in
+            q(f"SELECT * FROM b2b_orders WHERE {col}=? ORDER BY id DESC LIMIT 80", (d["id"],))]
 
 
 @router.post("/api/b2b/orders/{oid}/{action}")
@@ -899,6 +906,8 @@ async def b2b_act(oid: int, action: str, req: Request, u=Depends(auth)):
         if o["shop_id"] != d["id"] or o["status"] != "REQUESTED":
             raise HTTPException(400, "This order can no longer be cancelled")
         update("b2b_orders", oid, status="CANCELLED", updated=now())
+        notify_role("distributor", "Bulk order cancelled", f"{o['code']} was cancelled by {d['name']}", "#/dist/b2b",
+                    dist_id=o["dist_id"])
         return {"ok": True}
     if o["dist_id"] != d["id"]:
         raise HTTPException(404, "Order not found")
@@ -914,8 +923,12 @@ async def b2b_act(oid: int, action: str, req: Request, u=Depends(auth)):
     if action != "accept":
         raise HTTPException(400, "Unknown action")
     items = jl(o["items"])
-    for i in items:     # stock goes down when the distributor accepts
-        x("UPDATE products SET stock=MAX(0,stock-?) WHERE id=? AND dist_id=?", (i["qty"], i["product_id"], d["id"]))
+    for i in items:     # accept only what is really on the shelf
+        p = q("SELECT name, stock FROM products WHERE id=? AND dist_id=?", (i["product_id"], d["id"]), one=True)
+        if not p or (p["stock"] or 0) < i["qty"]:
+            raise HTTPException(400, f"Not enough stock for {i['name']}: {i['qty']} ordered, "
+                                     f"{max(0, (p or {}).get('stock') or 0)} in stock. Update your stock in "
+                                     f"Products, or decline this order.")
     rc = q("SELECT * FROM recipients WHERE dist_id=? AND name=? AND active=1", (d["id"], shop["name"]), one=True)
     if not rc:
         z = q("SELECT id FROM zones WHERE q=? AND r=?", geo.point_to_hex(shop["lat"], shop["lng"]), one=True)
@@ -928,6 +941,8 @@ async def b2b_act(oid: int, action: str, req: Request, u=Depends(auth)):
                      "invoice_no": o["code"], "invoice_value": o["total"],
                      "cod_amount": o["total"] if o["pay_method"] == "cod" else 0, "within_min": 240,
                      "notes": f"Bulk order {o['code']} for {shop['name']}"})
+    for i in items:     # stock goes down only once the delivery exists
+        x("UPDATE products SET stock=MAX(0,stock-?) WHERE id=? AND dist_id=?", (i["qty"], i["product_id"], d["id"]))
     update("b2b_orders", oid, status="DISPATCHED", reply=(b.get("note") or "")[:200], booking_id=bk["id"], updated=now())
     notify_role("distributor", "Bulk order on the way", f"{o['code']} from {d['name']} is dispatched ({bk['code']}). "
                                                         f"OTP for the rider: {bk['pod_otp']}", "#/dist/b2b",
@@ -981,7 +996,7 @@ def clinic_home(uc=Depends(clinic_of)):
 @router.post("/api/clinic/default-lab")
 async def clinic_default(req: Request, uc=Depends(clinic_of)):
     u, c = uc
-    lid = int((await req.json()).get("lab_id") or 0)
+    lid = num((await req.json()).get("lab_id"))
     if lid not in [l["id"] for l in clinic_labs(c)]:
         raise HTTPException(400, "This lab is not open to your clinic")
     x("UPDATE clinics SET default_lab_id=? WHERE id=?", (lid, c["id"]))
@@ -993,14 +1008,14 @@ async def clinic_pickup(req: Request, uc=Depends(clinic_of)):
     """The clinic has drawn samples and asks for a rider to take them to the lab it chooses."""
     u, c = uc
     b = await req.json()
-    lid = int(b.get("lab_id") or c.get("default_lab_id") or 0)
+    lid = num(b.get("lab_id")) or num(c.get("default_lab_id"))
     allowed = {l["id"]: l for l in clinic_labs(c)}
     if lid not in allowed:
         raise HTTPException(400, "Choose one of the labs open to your clinic")
     lab = q("SELECT * FROM labs WHERE id=?", (lid,), one=True)
-    boxes = max(1, min(40, int(b.get("boxes") or 1)))
-    samples = max(1, min(500, int(b.get("samples") or boxes)))
-    deadline = max(30, min(600, int(b.get("deadline_min") or 120)))
+    boxes = num(b.get("boxes"), 1, 1, 40)
+    samples = num(b.get("samples"), boxes, 1, 500)
+    deadline = num(b.get("deadline_min"), 120, 30, 600)
     from .dispatch import dispatch
     z = q("SELECT id FROM zones WHERE q=? AND r=?", geo.point_to_hex(c["lat"], c["lng"]), one=True)
     rec = dict(code=next_code(), type="transport", vehicle="Bike", patient_name=f"{c['name']} ({samples} samples)",
@@ -1080,52 +1095,180 @@ def overdue_drops():
            b["rider_id"]))
 
 
+HANDOVER_MINUTES = 30      # a handover that the other rider has not confirmed lapses after this long
+
+
+def _handover(b):
+    """The handover waiting on this sample, or None (lapsed ones count as none)."""
+    h = flags(b).get("handover")
+    if not h or b["rider_id"] != h.get("from") or now() - (h.get("ts") or 0) > HANDOVER_MINUTES * 60:
+        return None
+    return h
+
+
+def _held(rider_id):
+    """Sample boxes a rider is carrying to a lab: home collections and clinic pickups."""
+    return q("SELECT * FROM bookings WHERE rider_id=? AND type IN ('home','transport') AND status IN "
+             "('COLLECTED','TO_LAB') ORDER BY COALESCE(drop_by, sla_deadline)", (rider_id,))
+
+
+def _incoming(rider_id):
+    """Handovers other riders have started for this rider: [{from_id, from_name, lab, samples}]."""
+    out = {}
+    for b in q("SELECT * FROM bookings WHERE status IN ('COLLECTED','TO_LAB') AND flags LIKE '%\"handover\"%'"):
+        h = _handover(b)
+        if not h or h.get("to") != rider_id:
+            continue
+        lab = q("SELECT name FROM labs WHERE id=?", (b["lab_id"],), one=True)
+        g = out.setdefault((h["from"], h["code"]), {"from_id": h["from"], "from_name": h["from_name"], "ts": h["ts"],
+                                                    "labs": [], "samples": []})
+        if lab and lab["name"] not in g["labs"]:
+            g["labs"].append(lab["name"])
+        g["samples"].append({"id": b["id"], "code": b["code"], "box": b["box_id"],
+                             "count": b["tubes"], "unit": "tubes" if b["type"] == "home" else "boxes"})
+    return sorted(out.values(), key=lambda g: g["ts"])
+
+
 @router.get("/api/rider/bag")
 def rider_bag(u=Depends(auth)):
     need(u, "rider")
-    rows = q("SELECT * FROM bookings WHERE rider_id=? AND type='home' AND status IN ('COLLECTED','TO_LAB') "
-             "ORDER BY drop_by", (u["rider_id"],))
     labs = {}
-    for b in rows:
-        if not b.get("drop_by"):
+    for b in _held(u["rider_id"]):
+        if b["type"] == "home" and not b.get("drop_by"):
             set_drop(b)
             b = get_b(b["id"])
+        by = b.get("drop_by") or b.get("sla_deadline") or now() + 2 * 3600
         lab = q("SELECT id, name, sector FROM labs WHERE id=?", (b["lab_id"],), one=True) or {"id": 0, "name": "Lab"}
-        g = labs.setdefault(lab["id"], {"lab": lab, "samples": [], "drop_by": b["drop_by"]})
+        h = _handover(b)
+        g = labs.setdefault(lab["id"], {"lab": lab, "samples": [], "drop_by": by})
         g["samples"].append({"id": b["id"], "code": b["code"], "box": b["box_id"], "patient": b["patient_name"],
-                             "drop_by": b["drop_by"]})
-        g["drop_by"] = min(g["drop_by"], b["drop_by"])
-    peers = q("SELECT r.id, r.name, r.status, r.lat, r.lng FROM riders r WHERE r.active=1 AND r.status!='off' "
-              "AND r.id!=?", (u["rider_id"],))
+                             "drop_by": by, "kind": b["type"],
+                             "handover": {"to_name": h["to_name"], "code": h["code"]} if h else None})
+        g["drop_by"] = min(g["drop_by"], by)
+    # only riders who are on duty now can take a box: nobody finds samples in their bag after going home
+    peers = q("SELECT r.id, r.name, r.status, r.lat, r.lng FROM riders r WHERE r.active=1 AND r.kyc_status='approved' "
+              "AND r.status IN ('available','busy') AND r.id!=?", (u["rider_id"],))
     me = q("SELECT lat, lng FROM riders WHERE id=?", (u["rider_id"],), one=True)
     for p in peers:
         p["km"] = round(geo.hav(me["lat"], me["lng"], p.pop("lat"), p.pop("lng")), 1) if me and me["lat"] else None
+        p["status"] = "free" if p["status"] == "available" else "on a job"
     peers.sort(key=lambda p: p["km"] if p["km"] is not None else 99)
     return {"groups": sorted(labs.values(), key=lambda g: g["drop_by"]),
-            "rounds": [f"{h:02d}:{m:02d}" for h, m in rounds()], "peers": peers[:8]}
+            "rounds": [f"{h:02d}:{m:02d}" for h, m in rounds()], "peers": peers[:8],
+            "incoming": _incoming(u["rider_id"])}
+
+
+def _rider_row(u):
+    need(u, "rider")
+    me = q("SELECT * FROM riders WHERE id=? AND active=1", (u["rider_id"],), one=True)
+    if not me:
+        raise HTTPException(403, "This rider account is not active")
+    return me
 
 
 @router.post("/api/rider/handover")
 async def rider_handover(req: Request, u=Depends(auth)):
-    """Give the samples for one lab to another rider who will make the drop."""
-    need(u, "rider")
+    """Step 1 of 2. The rider holding the boxes chooses who takes them and gets a 4-digit code to show. The boxes
+    stay in his name until the other rider enters that code (step 2), so every box always has one named holder."""
+    me = _rider_row(u)
     b = await req.json()
-    to = q("SELECT * FROM riders WHERE id=? AND active=1", (b.get("rider_id"),), one=True)
-    if not to or to["id"] == u["rider_id"]:
+    to = q("SELECT * FROM riders WHERE id=? AND active=1 AND kyc_status='approved'", (num(b.get("rider_id")),), one=True)
+    if not to or to["id"] == me["id"]:
         raise HTTPException(400, "Choose another rider")
-    ids = [int(i) for i in b.get("booking_ids") or []]
-    rows = [r for r in (get_b(i) for i in ids) if r and r["rider_id"] == u["rider_id"]
-            and r["status"] in ("COLLECTED", "TO_LAB")]
+    if to["status"] not in ("available", "busy"):
+        raise HTTPException(400, f"{to['name']} is not on duty now. Choose a rider who is on duty.")
+    ids = {num(i) for i in b.get("booking_ids") or []}
+    rows = [r for r in _held(me["id"]) if r["id"] in ids]
     if not rows:
         raise HTTPException(400, "Choose the samples to hand over")
-    me = q("SELECT name FROM riders WHERE id=?", (u["rider_id"],), one=True)
+    code = code4()
     for r in rows:
-        upd(r["id"], rider_id=to["id"])
-        event(r["id"], "rider", f"{me['name']} handed box {r['box_id'] or ''} to {to['name']} for the lab drop")
-    notify_rider(to["id"], "Samples handed to you", f"{len(rows)} sample(s) from {me['name']} for the "
-                                                    f"{fmt_ts(min(r['drop_by'] or now() for r in rows), '%I:%M %p')}"
-                                                    f" lab drop", "#/r")
-    return {"ok": True, "count": len(rows)}
+        f = flags(r)
+        f["handover"] = {"from": me["id"], "from_name": me["name"], "to": to["id"], "to_name": to["name"],
+                         "code": code, "ts": now(), "tries": 0}
+        set_flags(r["id"], f)
+        event(r["id"], "rider", f"{me['name']} is handing box {r['box_id'] or ''} to {to['name']}; "
+                                f"waiting for {to['name']} to confirm with the code")
+    notify_rider(to["id"], "Samples for you", f"{me['name']} wants to hand you {len(rows)} sample box(es). Meet, check "
+                                             f"the boxes, then enter the code on {_first(me['name'])}'s screen.", "#/r")
+    return {"ok": True, "count": len(rows), "code": code, "to_name": to["name"]}
+
+
+@router.post("/api/rider/handover/cancel")
+async def rider_handover_cancel(req: Request, u=Depends(auth)):
+    """The rider who started a handover takes it back (wrong rider chosen, or they never met)."""
+    me = _rider_row(u)
+    b = await req.json()
+    ids = {num(i) for i in b.get("booking_ids") or []}
+    told, n = set(), 0
+    for r in _held(me["id"]):
+        h = flags(r).get("handover")
+        if not h or (ids and r["id"] not in ids):
+            continue
+        f = flags(r)
+        f.pop("handover", None)
+        set_flags(r["id"], f)
+        event(r["id"], "rider", f"{me['name']} cancelled the handover to {h.get('to_name', 'the other rider')}")
+        told.add(h.get("to"))
+        n += 1
+    for rid in told:
+        if rid:
+            notify_rider(rid, "Handover cancelled", f"{me['name']} is keeping the samples.", "#/r")
+    return {"ok": True, "count": n}
+
+
+def _pending_from(me, from_id):
+    return [(r, h) for r, h in ((r, _handover(r)) for r in _held(from_id)) if h and h.get("to") == me["id"]]
+
+
+@router.post("/api/rider/handover/accept")
+async def rider_handover_accept(req: Request, u=Depends(auth)):
+    """Step 2 of 2. The receiving rider has the boxes in his hand and enters the code the first rider shows. Only now
+    do the boxes move to his name."""
+    me = _rider_row(u)
+    b = await req.json()
+    pend = _pending_from(me, num(b.get("from_id")))
+    if not pend:
+        raise HTTPException(400, "Nothing is waiting from this rider. Ask them to start the handover again.")
+    if me["status"] not in ("available", "busy"):
+        raise HTTPException(400, "Go on duty to take the samples")
+    code = str(b.get("code", "")).strip()
+    match = [(r, h) for r, h in pend if h["code"] == code]
+    if not match:
+        for r, h in pend:           # five wrong codes end the handover; the first rider starts it again
+            f = flags(r)
+            f["handover"]["tries"] = (h.get("tries") or 0) + 1
+            if f["handover"]["tries"] >= 5:
+                f.pop("handover")
+                event(r["id"], "rider", f"Handover to {me['name']} stopped after 5 wrong codes")
+            set_flags(r["id"], f)
+        raise HTTPException(400, f"Code does not match. Ask {_first(pend[0][1]['from_name'])} for the code on their "
+                                 f"screen.")
+    from .dispatch import transfer_custody
+    giver = match[0][1]
+    for r, h in match:
+        transfer_custody(r, me, "rider", f"{h['from_name']} handed box {r['box_id'] or ''} to {me['name']}; "
+                                         f"{me['name']} confirmed with the code")
+    notify_rider(giver["from"], "Handover confirmed", f"{me['name']} now holds {len(match)} sample box(es). They are "
+                                                      f"off your list; your visit is still paid to you.", "#/r")
+    return {"ok": True, "count": len(match)}
+
+
+@router.post("/api/rider/handover/decline")
+async def rider_handover_decline(req: Request, u=Depends(auth)):
+    me = _rider_row(u)
+    b = await req.json()
+    pend = _pending_from(me, num(b.get("from_id")))
+    for r, h in pend:
+        f = flags(r)
+        f.pop("handover", None)
+        set_flags(r["id"], f)
+        event(r["id"], "rider", f"{me['name']} did not take the box from {h['from_name']}")
+    if pend:
+        notify_rider(pend[0][1]["from"], "Handover not accepted", f"{me['name']} cannot take the samples. They are "
+                                                                 f"still with you: choose another rider or drop them "
+                                                                 f"yourself.", "#/r")
+    return {"ok": True, "count": len(pend)}
 
 
 # ================================================================== reports and bills to WhatsApp and email

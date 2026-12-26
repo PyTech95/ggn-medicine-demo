@@ -150,7 +150,7 @@ async function clinicPage(tab = '') {
     const rows = list => `<div class="scroll-x"><table class="tbl"><thead><tr><th>Pickup</th><th>Samples</th><th>Lab</th><th>Status</th><th>Rider</th><th></th></tr></thead><tbody>${list.map(p => `<tr><td><b>${esc(p.code)}</b><div class="tiny muted">${fmtDT(p.created)}</div></td><td>${p.tubes || p.boxes}</td><td>${esc(p.lab_name)}</td><td>${pill(p.status)}</td><td class="small">${esc(p.rider ? p.rider.name : '—')}</td>
       <td class="nowrap">${p.track_url ? `<a class="btn sm plain" href="${esc(p.track_url)}" target="_blank" rel="noopener">Track</a>` : ''}${['BOOKED', 'OFFERED', 'ASSIGNED', 'CONFIRMED'].includes(p.status) ? ` <button class="btn sm ghost" onclick="clinicCancel(${p.id})">Cancel</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">None yet.</td></tr>'}</tbody></table></div>`;
     if (tab === 'history') { $('#cln').innerHTML = `<div class="d-head"><div><h1>Pickups</h1><div class="muted">${d.month.n} pickups and ${d.month.boxes} boxes in the last 30 days</div></div></div><div class="panel">${rows(d.pickups)}</div>`; return; }
-    if ($('#clform')) { $('#clopen').innerHTML = rows(open); return; }
+    if ($('#clform')) { setHtml($('#clopen'), rows(open)); return; }
     $('#cln').innerHTML = `${d.loc_set ? '' : `<div class="note amber loc-ask"><b>Share your clinic's location.</b> Riders use it to find you. Tap this while you are at the clinic. <button class="btn sm" onclick="clinicShareLoc('${esc(d.loc_path)}')">Share this location</button></div>`}<div class="d-head"><div><h1>${esc(c.name)}</h1><div class="muted">${esc(c.sector)}${c.chain ? ' · ' + esc(c.chain) + ' network' : ''}${d.plan.expired ? ' · plan ended' : d.plan.due_soon ? ' · plan ends soon' : ''}</div></div></div>
       <div class="grid2"><div class="panel"><div class="ph">Samples ready? Call a rider</div><form class="pb" id="clform" onsubmit="event.preventDefault();clinicPickup()">
         <label class="f">Send to</label><div class="col">${d.labs.map(l => `<label class="chk ${l.id === c.default_lab_id ? 'on' : ''}"><input type="radio" name="clab" value="${l.id}" ${l.id === (c.default_lab_id || d.labs[0].id) ? 'checked' : ''} onchange="$$('#clform .chk').forEach(x=>x.classList.toggle('on', x.contains(this)))">
@@ -176,20 +176,49 @@ async function riderBag() {
   const d = await api('GET', '/api/rider/bag').catch(() => null);
   if (!d || !$('#rbag')) return;
   S.bag = d;
-  const t = nowS();
-  el.innerHTML = d.groups.map(g => { const late = g.drop_by < t, soon = g.drop_by - t < 1800; return `<div class="card ${late ? 'warn' : soon ? 'hl' : ''}"><div class="row"><div><div class="tiny muted">Lab drop round</div><b>${esc(g.lab.name)} by ${fmtTime(g.drop_by)}</b></div><span class="pill ${late ? 'red' : 'teal'}">${g.samples.length} sample${g.samples.length > 1 ? 's' : ''}</span></div>
+  const t = nowS(), box = n => `${n} box${n > 1 ? 'es' : ''}`;
+  // boxes another rider wants to give me: I take them only by entering the code on his screen
+  const inc = (d.incoming || []).map(g => `<div class="card hl"><div class="row"><div><div class="tiny muted">Samples for you</div><b>${esc(g.from_name)} is handing you ${box(g.samples.length)}</b></div><span class="pill amber">Waiting for you</span></div>
+    <div class="tiny muted mt">${g.samples.map(s => esc(s.box || s.code) + (s.count ? ` · ${s.count} ${esc(s.unit)}` : '')).join(' · ')}${g.labs.length ? ' · for ' + esc(g.labs.join(', ')) : ''}</div>
+    <p class="small mt">Check the sealed boxes, then enter the 4-digit code on ${esc(g.from_name.split(' ')[0])}’s screen. The boxes move to your name only then.</p>
+    <div class="row gap"><input class="in big grow" id="hoc${g.from_id}" inputmode="numeric" maxlength="4" placeholder="••••" aria-label="Handover code"><button class="btn green nowrap" onclick="acceptHandover(${g.from_id})">Take the boxes</button></div>
+    <button class="btn plain block sm" onclick="declineHandover(${g.from_id})">I cannot take them</button></div>`).join('');
+  const mine = d.groups.map(g => {
+    const late = g.drop_by < t, soon = g.drop_by - t < 1800;
+    const free = g.samples.filter(s => !s.handover), wait = {};
+    g.samples.filter(s => s.handover).forEach(s => { const k = s.handover.code + '|' + s.handover.to_name; (wait[k] = wait[k] || { h: s.handover, ids: [] }).ids.push(s.id); });
+    return `<div class="card ${late ? 'warn' : soon ? 'hl' : ''}"><div class="row"><div><div class="tiny muted">${g.samples.some(s => s.kind === 'home') ? 'Lab drop round' : 'Deliver to the lab'}</div><b>${esc(g.lab.name)} by ${fmtTime(g.drop_by)}</b></div><span class="pill ${late ? 'red' : 'teal'}">${g.samples.length} sample${g.samples.length > 1 ? 's' : ''}</span></div>
     <div class="tiny muted mt">${g.samples.map(s => esc(s.code) + (s.box ? ' · box ' + esc(s.box) : '')).join(' · ')}</div>
     ${late ? '<div class="small mt">This round has passed. Drop now or hand the samples to a rider who is closer.</div>' : ''}
-    <button class="btn sm ghost mt" onclick='handoverModal(${JSON.stringify(g.samples.map(s => s.id))}, ${JSON.stringify(g.lab.name)})'>Hand over to another rider</button></div>`; }).join('');
+    ${Object.values(wait).map(w => `<div class="otp-box mt"><span>Handover code for ${esc(w.h.to_name)}</span><b>${esc(w.h.code)}</b></div>
+      <p class="tiny muted">Show this code to ${esc(w.h.to_name.split(' ')[0])} when you give ${box(w.ids.length)}. They stay in your name until the code is entered in ${esc(w.h.to_name.split(' ')[0])}’s app.</p>
+      <button class="btn sm plain" onclick="cancelHandover(${jsArg(w.ids)})">Cancel this handover</button>`).join('')}
+    ${free.length ? `<button class="btn sm ghost mt" onclick="handoverModal(${jsArg(free.map(s => s.id))}, ${jsArg(g.lab.name)})">Hand over to another rider</button>` : ''}</div>`; }).join('');
+  // drawn only when something changed, so a code being typed is not wiped by the refresh
+  setHtml(el, inc + mine);
 }
 const nowS = () => Date.now() / 1000;
 function handoverModal(ids, lab) {
   const peers = (S.bag && S.bag.peers) || [];
-  modal(`<h3>Hand over for the ${esc(lab)} drop</h3><p class="small muted">Give the sealed box to a rider who will reach the lab in time. They get a notification; the samples move to their bag.</p>
-    <div class="col">${peers.map((p, i) => `<label class="chk ${i === 0 ? 'on' : ''}"><input type="radio" name="hp" value="${p.id}" ${i === 0 ? 'checked' : ''}><div><b>${esc(p.name)}</b><div class="tiny muted">${p.km != null ? p.km + ' km away · ' : ''}${esc(p.status)}</div></div></label>`).join('') || '<div class="note small">No other rider is on duty right now.</div>'}</div>
-    <div class="row mt"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn" id="hgo" ${peers.length ? '' : 'disabled'}>Hand over</button></div>`);
-  if ($('#hgo')) $('#hgo').onclick = async () => { const p = $('input[name=hp]:checked'); if (p && await act(() => api('POST', '/api/rider/handover', { rider_id: +p.value, booking_ids: ids }), 'Handed over')) { closeModal(); riderBag(); } };
+  modal(`<h3>Hand over for the ${esc(lab)} drop</h3><p class="small muted">Choose the rider you are meeting. You get a 4-digit code to show them; when they enter it in their app, the boxes move to their name. Your visit is still paid to you, and cash you collected stays in your account.</p>
+    <div class="col">${peers.map((p, i) => `<label class="chk ${i === 0 ? 'on' : ''}"><input type="radio" name="hp" value="${p.id}" ${i === 0 ? 'checked' : ''} onchange="$$('.mbox .chk').forEach(x=>x.classList.toggle('on', x.contains(this)))"><div><b>${esc(p.name)}</b><div class="tiny muted">${p.km != null ? p.km + ' km away · ' : ''}${esc(p.status)}</div></div></label>`).join('') || '<div class="note small">No other rider is on duty right now. Drop the samples yourself, or call the team.</div>'}</div>
+    <div class="row mt"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn" id="hgo" ${peers.length ? '' : 'disabled'}>Get the code</button></div>`);
+  if ($('#hgo')) $('#hgo').onclick = async () => {
+    const p = $('input[name=hp]:checked'); if (!p) return;
+    const r = await act(() => api('POST', '/api/rider/handover', { rider_id: +p.value, booking_ids: ids }));
+    if (r) { closeModal(); await riderBag(); toast(`Show the code ${r.code} to ${r.to_name}`); }
+  };
 }
+async function acceptHandover(from) {
+  const c = (($('#hoc' + from) || {}).value || '').trim();
+  if (c.length !== 4) return toast('Enter the 4-digit code the other rider shows you', 'err');
+  if (await act(() => api('POST', '/api/rider/handover/accept', { from_id: from, code: c }), 'The boxes are now with you')) riderBag();
+}
+async function declineHandover(from) {
+  if (!await confirmBox('Not taking these boxes?', 'They stay with the other rider, who is told at once.', 'I cannot take them')) return;
+  if (await act(() => api('POST', '/api/rider/handover/decline', { from_id: from }), 'The other rider has been told')) riderBag();
+}
+async function cancelHandover(ids) { if (await act(() => api('POST', '/api/rider/handover/cancel', { booking_ids: ids }), 'Handover cancelled; the boxes stay with you')) riderBag(); }
 
 /* ------------------------------------------------------------ bulk orders: shop ⇄ distributor */
 async function distB2B() {
@@ -200,7 +229,7 @@ async function distB2B() {
   const table = `<div class="scroll-x"><table class="tbl"><thead><tr><th>Order</th><th>${shop ? 'Distributor' : 'Shop'}</th><th>Items</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody>
     ${orders.map(o => `<tr><td><b>${esc(o.code)}</b><div class="tiny muted">${fmtDT(o.created)}</div></td><td>${esc((shop ? o.dist : o.shop).name)}<div class="tiny muted">${esc((shop ? o.dist : o.shop).sector)}</div></td>
       <td class="small" style="max-width:320px">${esc(o.items.map(i => `${i.name} × ${i.qty}`).join(', '))}${o.note ? `<div class="tiny muted">Note: ${esc(o.note)}</div>` : ''}${o.reply ? `<div class="tiny muted">Reply: ${esc(o.reply)}</div>` : ''}</td>
-      <td class="nowrap">${rupee(o.total)}<div class="tiny muted">${o.pay_method === 'cod' ? 'Pay on delivery' : 'On credit'}</div></td><td><span class="pill ${st(o.status)}">${esc(o.status.toLowerCase())}</span>${o.delivery ? `<div class="tiny muted">${esc(o.delivery.code)} · ${esc(o.delivery.status.toLowerCase())}</div>` : ''}</td>
+      <td class="nowrap">${rupee(o.total)}<div class="tiny muted">${o.pay_method === 'cod' ? 'Pay on delivery' : 'On credit'}</div></td><td><span class="pill ${st(o.status)}">${esc(o.status.toLowerCase())}</span>${o.delivery ? `<div class="tiny muted">${esc(o.delivery.code)} · ${esc(o.delivery.status.replace(/_/g, ' ').toLowerCase())}</div>` : ''}${o.delivery && o.delivery.otp ? `<div class="small mt">OTP for the rider <b class="big-code sm">${esc(o.delivery.otp)}</b><div class="tiny muted">Tell it to the rider when you have the goods.</div></div>` : ''}</td>
       <td class="nowrap">${!shop && o.status === 'REQUESTED' ? `<button class="btn sm green" onclick="b2bAct(${o.id},'accept')">Accept and dispatch</button> <button class="btn sm ghost" onclick="b2bAct(${o.id},'reject')">Decline</button>` : ''}${shop && o.status === 'REQUESTED' ? `<button class="btn sm ghost" onclick="b2bAct(${o.id},'cancel')">Cancel</button>` : ''}${o.delivery && o.delivery.track ? ` <a class="btn sm plain" href="${esc(o.delivery.track)}" target="_blank" rel="noopener">Track</a>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No bulk orders yet.</td></tr>'}</tbody></table></div>`;
   el.innerHTML = `<div class="d-head"><div><h1>${shop ? 'Bulk order from distributors' : 'Orders from shops'}</h1><div class="muted">${shop ? 'Compare distributors’ rates, order in bulk; our rider brings it and you pay the distributor.' : 'Medicine shops order from your stock. Accept to dispatch with our rider; stock goes down automatically.'}</div></div></div>
     ${shop ? `<div class="panel"><div class="ph">Find a medicine</div><div class="pb"><form class="row gap" onsubmit="event.preventDefault();b2bSearch()"><input class="in grow" id="bq" placeholder="e.g. cough syrup, amoxicillin, insulin" aria-label="Search"><button class="btn">Compare rates</button></form><div id="bres" class="mt"></div><div id="bcart" class="mt"></div></div></div>` : ''}
@@ -219,6 +248,7 @@ async function b2bSearch() {
 function addCart(pid) {
   const r = S.b2bRows.find(x => x.id === pid), q = parseInt($('#bqq' + pid).value) || 0;
   if (q <= 0) return toast('Enter a quantity', 'err');
+  if (q > r.stock) return toast(`${r.dist_name} has ${r.stock} in stock. Order that many or fewer.`, 'err');
   if (S.cart.dist && S.cart.dist !== r.dist_id && Object.keys(S.cart.items).length) return toast('One order goes to one distributor. Place this order first, or clear it.', 'err');
   S.cart.dist = r.dist_id; S.cart.distName = r.dist_name; S.cart.items[pid] = { ...r, qty: q }; renderCart();
 }
@@ -238,7 +268,7 @@ async function placeB2B() {
 async function b2bAct(id, action) {
   let body = {};
   if (action === 'reject') { const r = await promptBox('Decline this order', 'Reason the shop will see', { options: ['Out of stock', 'Rate has changed, please reorder', 'Cannot deliver today', 'Other'], yes: 'Decline', cls: 'red' }); if (r == null) return; body.reason = r; }
-  if (action === 'cancel' && !await confirmBox('Cancel this order?', 'The distributor is told.', 'Cancel order')) return;
+  if (action === 'cancel' && !await confirmBox('Cancel this order?', 'The distributor is told at once.', 'Cancel order')) return;
   if (await act(() => api('POST', `/api/b2b/orders/${id}/${action}`, body), { accept: 'Dispatched with a rider', reject: 'Declined', cancel: 'Cancelled' }[action])) distB2B();
 }
 
@@ -251,7 +281,7 @@ async function adminPlans() {
       <div class="kpi"><div class="l">On trial</div><div class="v">${d.partners.filter(p => p.trial && !p.expired).length}</div></div><div class="kpi good"><div class="l">Collected, 30 days</div><div class="v">${rupee(d.revenue_30d)}</div></div></div>
     <div class="panel"><div class="scroll-x"><table class="tbl"><thead><tr><th>Partner</th><th>Type</th><th>Valid until</th><th>Status</th><th>Price</th><th></th></tr></thead><tbody>
       ${d.partners.map(p => `<tr><td><b>${esc(p.name)}</b>${p.active ? '' : ' <span class="pill grey">inactive</span>'}</td><td>${esc(p.kind_label)}</td><td>${fmtDay(p.valid_until)}<div class="tiny muted">${p.expired ? 'ended' : p.days_left + ' days left'}</div></td><td>${st(p)}</td><td>${rupee(p.price_month)}/mo</td>
-        <td class="nowrap">${isSuper() ? `<button class="btn sm" onclick="planExtend('${p.kind}',${p.id},${p.price_month},'${esc(p.name).replace(/'/g, '&#39;')}')">Record payment</button>${p.expired ? '' : ` <button class="btn sm plain" onclick="planStop('${p.kind}',${p.id})">Stop</button>`}` : ''}</td></tr>`).join('')}</tbody></table></div></div>`;
+        <td class="nowrap">${isSuper() ? `<button class="btn sm" onclick="planExtend(${jsArg(p.kind)},${p.id},${p.price_month},${jsArg(p.name)})">Record payment</button>${p.expired ? '' : ` <button class="btn sm plain" onclick="planStop('${p.kind}',${p.id})">Stop</button>`}` : ''}</td></tr>`).join('')}</tbody></table></div></div>`;
 }
 function planExtend(kind, id, price, name) {
   modal(`<h3>Record payment · ${esc(name)}</h3><label class="f" for="pxm">Months</label><select class="in" id="pxm">${[1, 2, 3, 6, 12].map(m => `<option value="${m}">${m}</option>`).join('')}</select>
@@ -283,7 +313,7 @@ async function adminHR() {
     <div class="panel"><div class="scroll-x"><table class="tbl"><thead><tr><th>Name</th><th>Role</th><th>Joined</th><th class="r">Salary</th><th>PF / ESI</th><th>Insurance</th><th>Leave left</th><th>App login</th><th></th></tr></thead><tbody>
       ${d.staff.map(s => `<tr><td><b>${esc(s.name)}</b>${s.active ? '' : ' <span class="pill grey">left</span>'}<div class="tiny muted">${esc(s.phone)}</div></td><td class="small">${esc(s.designation)}<div class="tiny muted">${esc(s.dept)}</div></td><td>${fmtDate(s.joined)}</td><td class="r">${rupee(s.salary)}</td>
         <td class="small">${s.pf ? 'PF' : '—'} · ${s.esi && s.salary <= 21000 ? 'ESI' : '—'}</td><td class="small">${esc(s.insurance || '—')}</td><td>${s.leaves_left} / ${s.leaves_year}</td><td>${s.login ? '<span class="pill green">Yes</span>' : '<span class="tiny muted">Add under Staff and logs</span>'}</td>
-        <td class="nowrap"><button class="btn sm ghost" onclick='hrModal(${JSON.stringify(s).replace(/'/g, '&#39;')})'>Edit</button> <button class="btn sm ghost" onclick="hrLeave(${s.id})">Leave</button> <button class="btn sm plain" onclick="hrLetter(${s.id})">Joining letter</button></td></tr>`).join('') || '<tr><td colspan="9" class="muted">No staff yet.</td></tr>'}</tbody></table></div></div>
+        <td class="nowrap"><button class="btn sm ghost" onclick="hrModal(${jsArg(s)})">Edit</button> <button class="btn sm ghost" onclick="hrLeave(${s.id})">Leave</button> <button class="btn sm plain" onclick="hrLetter(${s.id})">Joining letter</button></td></tr>`).join('') || '<tr><td colspan="9" class="muted">No staff yet.</td></tr>'}</tbody></table></div></div>
     <div class="grid2 mt"><div class="panel"><div class="ph">Payroll<div class="row gap"><input class="in" type="month" id="hrm" value="${d.month}" aria-label="Month"><button class="btn sm" onclick="hrPayroll()">Make salary slips</button></div></div><div class="scroll-x"><table class="tbl"><thead><tr><th>Month</th><th>Name</th><th class="r">Paid days</th><th class="r">Gross</th><th class="r">PF</th><th class="r">ESI</th><th class="r">Net pay</th><th></th></tr></thead><tbody>
       ${d.slips.map(p => `<tr><td>${esc(p.month)}</td><td>${esc(p.name)}</td><td class="r">${p.paid_days}/${p.days}</td><td class="r">${rupee(p.gross)}</td><td class="r">${rupee(p.pf)}</td><td class="r">${rupee(p.esi)}</td><td class="r"><b>${rupee(p.net)}</b></td><td>${p.status === 'paid' ? '<span class="pill green">Paid</span>' : `<button class="btn sm" onclick="hrPaid(${p.id})">Mark paid</button>`}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">Choose a month and make the salary slips.</td></tr>'}</tbody></table></div>
       <p class="tiny muted pb">PF: 12% of basic pay up to ₹15,000 (the company adds the same). ESI: 0.75% of gross for salaries up to ₹21,000 (the company adds 3.25%). Unpaid leave reduces the paid days. Check figures with your accountant before paying.</p></div>

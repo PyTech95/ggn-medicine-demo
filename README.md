@@ -134,8 +134,16 @@ data on first start: 30 days of history plus a live "today". API docs are at `/a
 Run the end-to-end checks:
 
 ```bash
-pip install requests pytest
-pytest -q tests/test_flows.py
+pip install requests pytest aiosmtpd
+pytest -q tests/                 # every role through the API, demo and live mode, on a test clock fixed at 11:00 IST
+```
+
+The same flows in a real browser, several people at once (needs `pip install playwright` and Google Chrome):
+
+```bash
+python3 tests/e2e/sweep.py                 # opens every screen of every login and clicks every button once
+python3 tests/e2e/sweep.py --nasty         # the same with apostrophes, quotes and & in every name
+python3 tests/e2e/run.py dist home meds handover admin prod   # deep scenarios; prod is the live service (DEMO_MODE=0)
 ```
 
 ## Configuration
@@ -218,7 +226,7 @@ Built by Pytech Digital Private Limited.
 - **Medicines:** a patient asks one open shop at a time; if it declines or does not reply in 20 minutes, the patient chooses Auto (nearest open shop not asked yet, and so on) or Manual (picks another shop). Delivery is charged by road distance (base + per km, minimum, night and evening extras) and shown as its own line. Shops set hours or 24×7 and go online/offline. Monthly orders from the same shop, chat and photos with the shop, shop and rider ratings.
 - **Distributors and shops:** distributors keep products with trade rates and stock and supply clinics, hospitals and medical shops only; shops compare distributors' rates and place bulk orders that are dispatched with our riders.
 - **Diagnostics:** labs add their clinics (one by one or pasted in bulk); each clinic shares its location through a link (`/loc/...`); Admin activates clinics and makes their login. Clinics call a rider and choose the lab (their usual lab is preselected; a lab's own clinics send only to that lab or chain).
-- **Riders:** samples get a lab drop round (every two hours by default); riders can hand samples to another rider. Admin → Insights shows samples per lab per month (with growth) and each rider's km by job type.
+- **Riders:** samples get a lab drop round (every two hours by default); a rider can hand sample boxes to another rider who is on duty: he gets a 4-digit code, and the boxes move only when the other rider enters it. The cash he collected stays in his name and his visit is paid to him; the second rider is paid for his kilometres. Admin → Insights shows samples per lab per month (with growth) and each rider's km by job type.
 - **Partner plans:** labs, clinics, distributors and shops get a free trial, then pay 1, 2 or 6 months in advance; reminders from two days before the end; service pauses when a plan ends (Admin can record payments or stop a plan).
 - **Staff payroll:** staff records, joining letters, leave, PF/ESI and monthly salary slips (Admin → Staff payroll).
 - **Reports:** the report and the bill go to the patient by app, email and WhatsApp (simulated until WhatsApp Business is connected), and to a family member's own phone and email when saved.

@@ -4,6 +4,9 @@
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Any value as an argument of an inline handler in a double-quoted attribute: onclick="fn(${jsArg(name)})".
+// Names with apostrophes or quotes (Dr. Reddy's, 10's) must not break the button.
+const jsArg = v => esc(JSON.stringify(v === undefined ? null : v));
 const rupee = n => '₹' + Math.round(Number(n || 0)).toLocaleString('en-IN');
 const TZ = { timeZone: 'Asia/Kolkata' };
 const fmtTime = ts => ts ? new Date(ts * 1000).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', ...TZ }) : '';
@@ -49,7 +52,7 @@ async function api(method, path, body, form) {
   try { data = await r.json(); } catch (e) { /* not json */ }
   if (r.status === 401 && S.token) { toast('Please log in again', 'err'); logout(); }
   if (r.status === 402 && data && data.code === 'plan_ended' && !/\/plan$/.test(location.hash)) { location.hash = S.user && S.user.role === 'distributor' ? '#/dist/plan' : S.user && S.user.role === 'lab' ? '#/lab/plan' : '#/clinic/plan'; }
-  if (!r.ok) throw new Error((data && data.error) || ('Something went wrong (' + r.status + ')'));
+  if (!r.ok) { const e = new Error((data && data.error) || ('Something went wrong (' + r.status + ')')); e.status = r.status; throw e; }
   return data;
 }
 function toast(msg, kind = 'ok') {
@@ -76,6 +79,25 @@ function closeModal() {
 }
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#modal').classList.contains('on')) closeModal(); });
 function every(ms, fn) { fn(); S.timers.push(setInterval(() => { if (!document.hidden) fn(); }, ms)); }
+// Redraw a card but keep what the person has already typed in it (box number, count, OTP, ticks). A card can be
+// redrawn while its form is half filled, for example right after its photo is saved.
+function keepInputs(el, html) {
+  if (!el) return;
+  const keep = {};
+  $$('input, select, textarea', el).forEach(i => { if (i.id && i.type !== 'file') keep[i.id] = i.type === 'checkbox' ? i.checked : i.value; });
+  el.innerHTML = html;
+  Object.entries(keep).forEach(([id, v]) => {
+    const i = el.querySelector('#' + CSS.escape(id)); if (!i) return;
+    if (i.type === 'checkbox') i.checked = v; else if (v !== '') i.value = v;
+  });
+}
+// Screens that refresh every few seconds draw only when something changed. Drawing the same HTML again would swap a
+// button while a finger is still on it, and that tap (Accept, Details, Assign) would be lost.
+function setHtml(el, html) {
+  if (!el) return false;
+  if (el.__html === html && (el.firstChild || !html)) return false;
+  el.__html = html; el.innerHTML = html; return true;
+}
 function clearPage() {
   S.timers.forEach(clearInterval); S.timers = [];
   Object.values(S.maps).forEach(m => { try { m.remove(); } catch (e) { /* ignore */ } });

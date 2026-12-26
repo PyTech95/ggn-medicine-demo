@@ -221,7 +221,10 @@ async def partner_apply(req: Request):
         raise HTTPException(400, "Enter a valid email address, or leave it empty")
     lat = lng = None
     if b.get("lat") not in (None, "") and b.get("lng") not in (None, ""):
-        lat, lng = float(b["lat"]), float(b["lng"])
+        try:
+            lat, lng = float(b["lat"]), float(b["lng"])
+        except (TypeError, ValueError):
+            raise HTTPException(400, "Share the business location again")
     elif b.get("maps_link"):
         from .v5 import parse_maps_link
         ll = parse_maps_link(b["maps_link"])

@@ -16,24 +16,24 @@ async function distPage(tab = '') {
     every(3500, async () => {
       const d = await load(); if (!d || !$('#dkpi')) return;
       const k = d.kpi;
-      $('#dkpi').innerHTML = `<div class="d-head"><div><h1>${esc(d.distributor.name)}</h1><div class="muted">${esc(d.distributor.address)}</div></div></div>
+      setHtml($('#dkpi'), `<div class="d-head"><div><h1>${esc(d.distributor.name)}</h1><div class="muted">${esc(d.distributor.address)}</div></div></div>
         <div class="kpis"><div class="kpi"><div class="l">Orders today</div><div class="v">${k.today}</div></div><div class="kpi"><div class="l">Waiting for a rider</div><div class="v">${k.waiting}</div></div>
         <div class="kpi"><div class="l">On the way</div><div class="v">${k.in_transit}</div></div><div class="kpi good"><div class="l">Delivered today</div><div class="v">${k.delivered_today}</div></div>
-        <div class="kpi warn"><div class="l">Failed / returning</div><div class="v">${k.failed}</div></div><div class="kpi"><div class="l">COD to be remitted</div><div class="v">${rupee(k.cod_pending)}</div></div></div>`;
+        <div class="kpi warn"><div class="l">Failed / returning</div><div class="v">${k.failed}</div></div><div class="kpi"><div class="l">COD to be remitted</div><div class="v">${rupee(k.cod_pending)}</div></div></div>`);
       const act = d.orders.filter(o => ACT_ALL.includes(o.status));
       const items = [{ lat: d.distributor.lat, lng: d.distributor.lng, color: '#0E5E6F', label: 'W', pin: true, tip: 'Warehouse' }];
       act.forEach(o => { items.push({ lat: o.drop_lat, lng: o.drop_lng, color: o.status === 'FAILED' ? '#B42318' : '#C2410C', label: '⬇', pin: true, tip: `${o.code} · ${o.drop_name}` }); if (o.rider) items.push({ lat: o.rider.lat, lng: o.rider.lng, color: '#15936B', label: initials(o.rider.name), tip: `${o.rider.name} · ${o.code}`, z: 500 }); });
       drawMap('dmap', items);
       const t0a = new Date(S.cfg.today + 'T00:00:00+05:30').getTime() / 1000;
       const att = d.orders.filter(o => ['FAILED', 'RETURNING'].includes(o.status) || (o.status === 'RETURNED' && o.updated >= t0a) || (o.status === 'BOOKED' && o.flags && o.flags.no_rider_logged) || (o.sla_left_min != null && o.sla_left_min < 30 && ['OUT_FOR_DELIVERY', 'ASSIGNED', 'EN_ROUTE', 'ARRIVED'].includes(o.status)));
-      $('#datt').innerHTML = att.length ? att.map(o => `<div class="alert"><span class="d ${o.status === 'FAILED' ? 'crit' : 'warn'}"></span><div class="grow"><b>${esc(o.code)} · ${esc(o.drop_name)}</b><div class="small muted">${pill(o.status, 'delivery')} ${esc(o.fail_reason || (o.sla_left_min != null ? slaText(o) : ''))}</div>
-        <div class="acts">${['FAILED', 'RETURNED'].includes(o.status) ? `<button class="btn sm" onclick="reattempt(${o.id})">Deliver again</button>` : ''}<button class="btn sm ghost" onclick="orderModal(${o.id})">Details</button></div></div></div>`).join('') : '<div class="small muted">Nothing needs attention. All orders are on track.</div>';
+      setHtml($('#datt'), att.length ? att.map(o => `<div class="alert"><span class="d ${o.status === 'FAILED' ? 'crit' : 'warn'}"></span><div class="grow"><b>${esc(o.code)} · ${esc(o.drop_name)}</b><div class="small muted">${pill(o.status, 'delivery')} ${esc(o.fail_reason || (o.sla_left_min != null ? slaText(o) : ''))}</div>
+        <div class="acts">${['FAILED', 'RETURNED'].includes(o.status) ? `<button class="btn sm" onclick="reattempt(${o.id})">Deliver again</button>` : ''}<button class="btn sm ghost" onclick="orderModal(${o.id})">Details</button></div></div></div>`).join('') : '<div class="small muted">Nothing needs attention. All orders are on track.</div>');
       const t0 = new Date(S.cfg.today + 'T00:00:00+05:30').getTime() / 1000;
-      $('#dtoday').innerHTML = orderTable(d.orders.filter(o => o.created >= t0));
+      setHtml($('#dtoday'), orderTable(d.orders.filter(o => o.created >= t0)));
     });
   } else if (tab === 'orders') {
     S.dFilter = S.dFilter || 'open';
-    every(4000, async () => { const d = await load(); if (!d || !$('#dst')) return; $('#dst').innerHTML = ordersView(d); });
+    every(4000, async () => { const d = await load(); if (!d || !$('#dst')) return; setHtml($('#dst'), ordersView(d)); });
   } else if (tab === 'new') { await load(); $('#dst').innerHTML = newOrderView(S.dist); initOrderForm(); }
   else if (tab === 'recipients') { await load(); $('#dst').innerHTML = recipientsView(S.dist); }
   else if (tab === 'products') { await load(); $('#dst').innerHTML = productsView(S.dist); }
@@ -50,7 +50,7 @@ function orderTable(rows) {
     <td>${esc(o.drop_name)}<div class="tiny muted">${esc(o.sector || '')}</div></td><td class="small">${esc(itemsText(o) || '—')}${o.cold_chain ? ' <span class="pill teal">cold</span>' : ''}</td><td class="small">${esc(o.invoice_no || '—')}<div class="tiny muted">${o.invoice_value ? rupee(o.invoice_value) : ''}</div></td>
     <td class="small">${o.cod_amount ? rupee(o.cod_amount) : '—'}</td><td>${pill(o.status, 'delivery')}</td><td class="small">${esc(o.rider ? o.rider.name : o.offer_rider ? 'Offered: ' + o.offer_rider : '—')}</td>
     <td class="small nowrap">${o.sla_left_min != null && ACT_ALL.includes(o.status) ? esc(slaText(o)) : ''}</td>
-    <td class="nowrap"><button class="btn sm plain" onclick="orderModal(${o.id})">Details</button></td></tr>`).join('')}</tbody></table>`;
+    <td class="nowrap"><button class="btn sm plain" onclick="orderModal(${o.id})">Details</button>${needsOtp(o) && !otpBySms(o) && o.contact_main ? ` <a class="btn sm plain" href="${otpWa(o)}" target="_blank" rel="noopener" title="The customer has not received the OTP by SMS">Send OTP</a>` : ''}</td></tr>`).join('')}</tbody></table>`;
 }
 function ordersView(d) {
   const f = S.dFilter;
@@ -70,18 +70,26 @@ async function orderModal(id) {
     ${o.pod_name ? `<div>Received by</div><div>${esc(o.pod_name)}${o.pod_photo_url ? ` · <a href="${esc(o.pod_photo_url)}" target="_blank" rel="noopener">photo</a>` : ''}</div>` : ''}
     ${o.fail_reason ? `<div>Failed</div><div>${esc(o.fail_reason)}</div>` : ''}
     ${o.subtype === 'return' && o.pod_otp && !['DELIVERED', 'CANCELLED'].includes(o.status) ? `<div>Warehouse OTP</div><div><b class="big-code sm">${esc(o.pod_otp)}</b><div class="tiny muted">Give this to the rider when the return reaches you.</div></div>` : ''}
-    ${o.pod_otp && S.cfg.demo && o.subtype !== 'return' && !['DELIVERED', 'CANCELLED', 'RETURNED'].includes(o.status) ? `<div>Customer OTP</div><div><span class="demo-help">Demo: ${esc(o.pod_otp)} (sent to the customer by SMS)</span></div>` : ''}</div>
+    ${needsOtp(o) ? `<div>Customer OTP</div><div><b class="big-code sm">${esc(o.pod_otp)}</b>
+      <div class="tiny muted">${otpBySms(o) ? 'Sent to the customer by SMS. If they cannot find it, read it out or send it again here.' : 'The customer has not received this by SMS. Send it now: the rider needs it at the door to hand over.'}</div>
+      ${o.contact_main ? `<a class="btn sm green mt" href="${otpWa(o)}" target="_blank" rel="noopener">Send OTP on WhatsApp</a>` : ''}</div>` : ''}</div>
     <div class="sec">Activity</div><div class="log">${o.events.map(e => `<div><span>${fmtTime(e.ts)}</span><span>${esc(e.text)}</span></div>`).join('')}</div>
     <div class="row gap mt wrap">${o.track_url ? `<button class="btn sm ghost" onclick="shareLink('${esc(o.track_url)}','Track ${esc(o.code)}')">Share tracking link</button>` : ''}
       ${['FAILED', 'RETURNED', 'RETURNING'].includes(o.status) ? `<button class="btn sm" onclick="reattempt(${o.id})">Deliver again</button>` : ''}
       ${['BOOKED', 'OFFERED', 'ASSIGNED', 'EN_ROUTE', 'ARRIVED'].includes(o.status) ? `<button class="btn sm ghost danger" onclick="cancelOrder(${o.id})">Cancel order</button>` : ''}
       <button class="btn sm" onclick="closeModal()">Close</button></div>`, { wide: true, nofocus: true });
 }
+// The delivery OTP: who must get it and how. SMS carries it when SMS is connected; otherwise the sender passes it on.
+const needsOtp = o => !!o.pod_otp && o.subtype !== 'return' && o.subtype !== 'patient' && !['DELIVERED', 'CANCELLED', 'RETURNED'].includes(o.status);
+const otpBySms = o => !!(o.flags && o.flags.otp_sms);
+function otpWa(o) {
+  return waLink(o.contact_main, `Your order ${o.code} from ${o.pickup_name} is on its way. Delivery OTP: ${o.pod_otp}. Tell it to the rider only when you receive the parcel.${o.track_url ? ' Track: ' + location.origin + o.track_url : ''}`);
+}
 async function reattempt(id) { if (await act(() => api('POST', `/api/dist/orders/${id}/reattempt`), 'Re-attempt booked')) closeModal(); }
 async function cancelOrder(id) { if (await confirmBox('Cancel this order?', 'The rider is told immediately. No delivery fee is charged.', 'Cancel order')) await act(() => api('POST', `/api/dist/orders/${id}/cancel`), 'Order cancelled'); }
 
 function newOrderView(d) {
-  return `<div class="d-head"><div><h1>New order</h1><div class="muted">The nearest free logistics rider is assigned automatically. The customer gets an SMS with the delivery OTP and a tracking link.</div></div></div>
+  return `<div class="d-head"><div><h1>New order</h1><div class="muted">The nearest free logistics rider is assigned automatically. ${S.cfg.integrations && S.cfg.integrations.sms ? 'The customer gets the delivery OTP and a tracking link by SMS; you can also see the OTP in the order.' : 'After you create the order, send the customer its delivery OTP from the order (WhatsApp button): the rider needs it at the door.'}</div></div></div>
   <div class="grid2"><div class="panel"><div class="ph">Order details</div><form class="pb" id="of" onsubmit="event.preventDefault();submitOrder()">
     <div class="tabs"><button type="button" class="on" id="ot-d" onclick="setOrderType('')">Delivery</button><button type="button" id="ot-r" onclick="setOrderType('return')">Return pickup from a customer</button></div>
     <label class="f" for="orc">Customer</label><div class="row gap"><select class="in" id="orc" onchange="estimateFee()"><option value="">Choose…</option>${d.recipients.map(r => `<option value="${r.id}">${esc(r.name)} · ${esc(r.sector)}</option>`).join('')}</select><button type="button" class="btn ghost nowrap" onclick="recipientModal(null, r=>{S.dist.recipients.push(r);$('#orc').insertAdjacentHTML('beforeend','<option value='+r.id+' selected>'+esc(r.name)+'</option>');estimateFee()})">+ New</button></div>
@@ -122,17 +130,20 @@ async function submitOrder() {
   const body = { recipient_id: parseInt($('#orc').value), items, invoice_no: $('#oinv').value, invoice_value: parseInt($('#oval').value) || 0, packages: parseInt($('#opk').value) || 1,
     cod_amount: S.oType ? 0 : parseInt($('#ocod').value) || 0, within_min: parseInt($('#owin').value), vehicle: $('#oveh').value, cold_chain: $('#ocold').checked, notes: $('#onote').value, subtype: S.oType };
   const r = await act(() => api('POST', '/api/dist/orders', body));
-  if (r) { toast(`Order ${r.code} created; finding a rider`); location.hash = '#/dist'; }
+  if (r) {
+    toast(`Order ${r.code} created; finding a rider`); location.hash = '#/dist';
+    if (needsOtp(r) && !otpBySms(r)) setTimeout(() => orderModal(r.id), 900);   // show the OTP to send to the customer
+  }
 }
 async function importCsv() {
   const r = await act(() => api('POST', '/api/dist/orders/import', { csv: $('#ocsv').value }));
-  if (r) $('#ocsvr').innerHTML = `<b>${r.created.length} order(s) created</b> ${esc(r.created.join(', '))}${r.errors.length ? `<div class="err">${r.errors.map(esc).join('<br>')}</div>` : ''}`;
+  if (r) $('#ocsvr').innerHTML = `<b>${r.created.length} order(s) created</b> ${esc(r.created.join(', '))}${r.errors.length ? `<div class="err">${r.errors.map(esc).join('<br>')}</div>` : ''}${r.created.length && !(S.cfg.integrations && S.cfg.integrations.sms) ? '<div class="note amber small mt">Send each customer their delivery OTP: open Deliveries and use “Send OTP”.</div>' : ''}`;
 }
 function recipientsView(d) {
   return `<div class="d-head"><div><h1>Clinics, hospitals and pharmacies</h1><div class="muted">The places you supply. Patients never order from a distributor directly.</div></div><button class="btn" onclick="recipientModal()">+ Add recipient</button></div>
   <div class="panel"><div class="scroll-x"><table class="tbl"><thead><tr><th>Name</th><th>Type</th><th>Contact</th><th>Address</th><th>Zone</th><th></th></tr></thead><tbody>
   ${d.recipients.map(r => `<tr><td><b>${esc(r.name)}</b></td><td>${esc(r.kind)}</td><td class="small">${esc(r.contact)}<div class="tiny muted">${esc(r.phone)}</div></td><td class="small">${esc(r.address)}<div class="tiny muted">${esc(r.sector)}</div></td><td>${esc(r.zone_id || '—')}</td>
-    <td class="nowrap"><button class="btn sm ghost" onclick='recipientModal(${JSON.stringify(r).replace(/'/g, '&#39;')})'>Edit</button> <button class="btn sm plain" onclick="recipientLoc(${r.id})">Location link</button> <button class="btn sm plain" onclick="delRecipient(${r.id})">Remove</button></td></tr>`).join('')}</tbody></table></div></div>
+    <td class="nowrap"><button class="btn sm ghost" onclick="recipientModal(${jsArg(r)})">Edit</button> <button class="btn sm plain" onclick="recipientLoc(${r.id})">Location link</button> <button class="btn sm plain" onclick="delRecipient(${r.id})">Remove</button></td></tr>`).join('')}</tbody></table></div></div>
   <p class="tiny muted">Not sure of a place’s exact location? Send it the location link: they open it at the place and tap one button, and the map pin updates here.</p>`;
 }
 function recipientModal(r, after) {
@@ -161,7 +172,7 @@ function productsView(d) {
   <div class="panel"><div class="scroll-x"><table class="tbl"><thead><tr><th>Product</th><th>Pack</th><th>MRP (₹)</th><th>Your rate to shops (₹)</th><th>Stock</th><th>Cold chain</th><th></th></tr></thead><tbody>
   ${d.products.map(p => `<tr><td><b>${esc(p.name)}</b>${p.stock <= 0 && !isPharmacy() ? ' <span class="pill red">Out of stock</span>' : ''}</td><td class="small">${esc(p.pack)}</td><td><input class="in" style="width:100px" id="pm${p.id}" value="${p.mrp}" inputmode="numeric" aria-label="MRP"></td>
     <td><input class="in" style="width:100px" id="pr${p.id}" value="${p.rate || ''}" inputmode="decimal" aria-label="Rate to shops" placeholder="${p.mrp}"></td><td><input class="in" style="width:90px" id="ps${p.id}" value="${p.stock || 0}" inputmode="numeric" aria-label="Stock"></td><td><input type="checkbox" id="pc${p.id}" ${p.cold_chain ? 'checked' : ''} aria-label="Cold chain"></td>
-    <td><button class="btn sm ghost" onclick="saveProduct(${p.id},'${esc(p.name)}','${esc(p.pack)}')">Save</button></td></tr>`).join('')}</tbody></table></div></div>
+    <td><button class="btn sm ghost" onclick="saveProduct(${p.id},${jsArg(p.name)},${jsArg(p.pack)})">Save</button></td></tr>`).join('')}</tbody></table></div></div>
   <div class="panel mt"><div class="ph">Add a product</div><form class="pb row gap wrap" onsubmit="event.preventDefault();addProduct()"><input class="in grow" id="npn" placeholder="Name" aria-label="Name"><input class="in grow" id="npp" placeholder="Pack, e.g. Box of 10 x 10" aria-label="Pack"><input class="in" style="width:110px" id="npm" placeholder="MRP" inputmode="numeric" aria-label="MRP"><label class="row gap small"><input type="checkbox" id="npc"> Cold chain</label><button class="btn">Add</button></form></div>`;
 }
 async function saveProduct(id, name, pack) { await act(() => api('POST', '/api/dist/products', { id, name, pack, mrp: parseFloat($('#pm' + id).value) || 0, rate: parseFloat($('#pr' + id).value) || 0, stock: parseInt($('#ps' + id).value) || 0, cold_chain: $('#pc' + id).checked }), 'Saved'); }
@@ -191,8 +202,8 @@ async function pharmacyOrders() {
   const row = o => `<tr class="${o.status === 'RX_REVIEW' ? 'hl-row' : ''}"><td><b>${esc(o.code)}</b><div class="tiny muted">${fmtDT(o.created)}</div></td><td>${esc(o.patient_name)}<div class="tiny muted">${esc(o.sector || '')}</div></td>
     <td class="small" style="max-width:300px">${o.items.length ? esc(o.items.map(i => i.name + ' × ' + i.qty).join(', ')) : esc(o.request || '')}${o.rx_urls.length ? `<div>${o.rx_urls.map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener">Prescription ${i + 1}</a>`).join(' · ')}</div>` : o.rx_sample ? '<div class="tiny muted">Sample prescription (demo)</div>' : ''}</td>
     <td class="nowrap">${o.total ? rupee(o.total) : '—'}${o.pay_method ? `<div class="tiny muted">${o.pay_method === 'cod' ? 'Cash on delivery' : 'Paid online'}</div>` : ''}</td>
-    <td>${moPill(o.status)}${o.status === 'RX_REVIEW' && o.expires_at ? `<div class="tiny muted">Reply by ${fmtTime(o.expires_at)}</div>` : ''}${o.delivery ? `<div class="tiny muted">${esc(o.delivery.code)}${o.rider ? ' · ' + esc(o.rider.name) + (o.rider.vehicle_no ? ' (' + esc(o.rider.vehicle_no) + ')' : '') : ''}</div>` : ''}${o.status === 'CONFIRMED' && o.otp ? `<div class="otp-chip">OTP <b>${esc(o.otp)}</b></div>${o.finding_rider ? '<div class="tiny muted">Finding a rider…</div>' : ''}` : ''}</td>
-    <td class="nowrap">${['RX_REVIEW', 'QUOTED'].includes(o.status) ? `<button class="btn sm" onclick="quoteModal(${o.id})">${o.status === 'QUOTED' ? 'Edit quote' : 'Send quote'}</button>` : ''}${o.at_shop ? `<button class="btn sm green" onclick="shopHandover(${o.id})">Rider is here: hand over</button>` : ''}${o.track_url && o.status === 'OUT_FOR_DELIVERY' ? ` <a class="btn sm" href="${esc(o.track_url)}" target="_blank" rel="noopener">Track rider</a>` : o.track_url ? ` <a class="btn sm plain" href="${esc(o.track_url)}" target="_blank" rel="noopener">Track</a>` : ''}</td></tr>`;
+    <td>${moPill(o.status)}${o.status === 'RX_REVIEW' && o.expires_at ? `<div class="tiny muted">Reply by ${fmtTime(o.expires_at)}</div>` : ''}${o.delivery ? `<div class="tiny muted">${esc(o.delivery.code)}${o.rider ? ' · ' + esc(o.rider.name) + (o.rider.vehicle_no ? ' (' + esc(o.rider.vehicle_no) + ')' : '') : ''}</div>` : ''}${o.status === 'CONFIRMED' && o.otp ? `<div class="otp-chip">OTP <b>${esc(o.otp)}</b></div>${o.finding_rider ? '<div class="tiny muted">Finding a rider…</div>' : ''}` : ''}${['FAILED', 'RETURNED'].includes(o.status) && o.delivery && o.delivery.fail_reason ? `<div class="tiny muted">Not delivered: ${esc(o.delivery.fail_reason)}</div>` : ''}</td>
+    <td class="nowrap">${['RX_REVIEW', 'QUOTED'].includes(o.status) ? `<button class="btn sm" onclick="quoteModal(${o.id})">${o.status === 'QUOTED' ? 'Edit quote' : 'Send quote'}</button>` : ''}${o.at_shop ? `<button class="btn sm green" onclick="shopHandover(${o.id})">Rider is here: hand over</button>` : ''}${['FAILED', 'RETURNED'].includes(o.status) && o.booking_id ? `<button class="btn sm" onclick="reattempt(${o.booking_id}).then(pharmacyOrders)">Deliver again</button>` : ''}${o.track_url && o.status === 'OUT_FOR_DELIVERY' ? ` <a class="btn sm" href="${esc(o.track_url)}" target="_blank" rel="noopener">Track rider</a>` : o.track_url ? ` <a class="btn sm plain" href="${esc(o.track_url)}" target="_blank" rel="noopener">Track</a>` : ''}</td></tr>`;
   const table = (rows, empty) => `<div class="scroll-x"><table class="tbl"><thead><tr><th>Order</th><th>Patient</th><th>Prescription / items</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody>${rows.map(row).join('') || `<tr><td colspan="6" class="muted">${empty}</td></tr>`}</tbody></table></div>`;
   $('#dst').innerHTML = `<div class="d-head"><div><h1>Patient orders</h1><div class="muted">Read the prescription, send a priced quote. When the patient approves, pack it; a rider collects it from you and delivers with OTP.</div></div>${shopBar()}</div>
     ${d.retail ? '' : '<div class="note">This account is not set up to receive patient orders. Ask operations to mark it as a partner pharmacy.</div>'}

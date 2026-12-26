@@ -396,10 +396,13 @@ def reorder(oid: int, u=Depends(auth)):
     items = jl(mo["items"])
     listing = "; ".join(f"{i['name']} × {i['qty']}" for i in items)
     req = (f"Reorder of {mo['code']}: {listing}" if listing else (mo["request"] or f"Reorder of {mo['code']}"))[:600]
+    # a repeat order follows the same rule as a new one: a shop that does not answer in time is skipped
     nid = x("INSERT INTO med_orders(code,user_id,member_id,patient_name,address_id,addr,sector,lat,lng,zone_id,phone,"
-            "dist_id,rx,request,status,created,updated,reorder_of) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "dist_id,rx,request,status,created,updated,reorder_of,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (_next_code(), u["id"], mo["member_id"], mo["patient_name"], mo["address_id"], mo["addr"], mo["sector"],
-             lat, lng, mo["zone_id"], mo["phone"], ph["id"], mo["rx"], req, "RX_REVIEW", now(), now(), oid))
+             lat, lng, mo["zone_id"], mo["phone"], ph["id"], mo["rx"], req, "RX_REVIEW", now(), now(), oid,
+             now() + (setting("med_reply_min") or 20) * 60))
+    x("UPDATE med_orders SET group_id=? WHERE id=?", (nid, nid))
     update("med_orders", oid, refill_notified=1, updated=now())
     new = q("SELECT * FROM med_orders WHERE id=?", (nid,), one=True)
     notify_role("distributor", "Repeat medicine order", f"{new['code']} · {new['patient_name']}: reorder of "

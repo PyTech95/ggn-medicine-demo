@@ -15,11 +15,11 @@ from . import geo
 from . import integrations as I
 from .auth import auth, digits, need, need_staff
 from .common import (ACTIVE, IST, SLOTS, day_start, event, file_url, flags, fmt_ts, get_b, notify, notify_patient,
-                     notify_rider, rupee, set_flags, today_ist, upd)
+                     notify_rider, num, rupee, set_flags, today_ist, upd)
 from .db import DEFAULT_SETTINGS, audit, jl, now, q, set_setting, setting, setting_raw, x
-from .dispatch import (active_jobs, check_serviceable, compute_alerts, dispatch, eligible_skills, in_peak,
-                       neighbour_territories, territory_rider_ids)
-from .finance import dist_statement, lab_statement, recent_months, rider_unpaid
+from .dispatch import (CARRIED, active_jobs, check_serviceable, compute_alerts, dispatch, eligible_skills, in_peak,
+                       neighbour_territories, refresh_status, territory_rider_ids, transfer_custody)
+from .finance import CASH_HELD, dist_statement, lab_statement, recent_months, rider_credit, rider_unpaid
 from .seed import AREAS, TEST_MENU, PACKAGES, apply_plan, seed, territory_base
 from .views import booking_view
 
@@ -51,7 +51,7 @@ def _riders():
         r["mins_since"] = round((now() - (r["last_update"] or now())) / 60)
         e = q("SELECT COALESCE(SUM(rider_pay),0) AS p FROM bookings WHERE rider_id=? AND delivered_at>=?", (r["id"], t0),
               one=True)
-        r["earn"] = round(e["p"])
+        r["earn"] = round(e["p"] + rider_credit(r["id"], since=t0, unpaid=False)["pay"])
         r["docs"] = {k: (file_url(v) if v != "sample" else "sample") for k, v in jl(r["docs"], {}).items()}
     return rs
 
@@ -172,12 +172,19 @@ async def assign(bid: int, req: Request, u=Depends(admin)):
                                           "AT_DROP", "FAILED", "RETURNING") else "ASSIGNED"
     if keep in ("EN_ROUTE", "ARRIVED"):
         keep = "CONFIRMED" if b["type"] == "home" else "ASSIGNED"
+    oldr = q("SELECT * FROM riders WHERE id=?", (old,), one=True) if old else None
+    carried = keep in CARRIED and oldr and old != r["id"]
+    if carried:
+        # the first rider is paid for his part and keeps the cash he took; the new rider's km start here
+        transfer_custody(b, r, "admin", f"Admin moved the {'parcel' if b['type'] == 'delivery' else 'box'} from "
+                                        f"{oldr['name']} to {r['name']}")
     upd(bid, rider_id=r["id"], offer_rider_id=None, offer_expires=None, status=keep, assigned_at=now())
-    f = flags(b)
-    f["km_start"] = r["km_today"]
-    if keep in ("COLLECTED", "TO_LAB", "OUT_FOR_DELIVERY", "AT_DROP", "FAILED", "RETURNING"):
-        oldr = q("SELECT * FROM riders WHERE id=?", (old,), one=True) if old else None
-        if oldr:   # the new rider meets the old one and takes over the box
+    f = flags(get_b(bid))
+    if not carried:
+        f["km_start"] = r["km_today"]
+        f.pop("handover", None)
+    if keep in CARRIED:
+        if oldr and C.DEMO_MODE and r["gps_mode"] == "sim":   # demo: the new rider meets the old one at the box
             x("UPDATE riders SET lat=?, lng=? WHERE id=?", (oldr["lat"], oldr["lng"], r["id"]))
         if keep in ("COLLECTED", "TO_LAB"):
             upd(bid, status="TO_LAB")
@@ -190,6 +197,7 @@ async def assign(bid: int, req: Request, u=Depends(admin)):
     notify_rider(r["id"], "Job assigned by Admin", f"{b['code']} · {b['sector'] or ''}", f"#/r/j/{bid}")
     if old and old != r["id"]:
         notify_rider(old, "Job reassigned", f"{b['code']} was moved to another rider")
+        refresh_status(old)
     audit(u, "assign", f"{b['code']} → {r['name']}")
     return {"ok": True}
 
@@ -228,6 +236,9 @@ async def followup(bid: int, req: Request, u=Depends(admin)):
     if body.get("result") == "confirmed":
         upd(bid, status="CONFIRMED")
         event(bid, "admin", "Admin reached the patient; availability confirmed")
+        if b["rider_id"]:
+            notify_rider(b["rider_id"], "Patient confirmed", f"{b['code']}: the office reached the patient. You can "
+                                                             f"start the trip.", f"#/r/j/{bid}")
     else:
         paid = b["pay_status"] in ("paid", "verifying")
         upd(bid, status="CANCELLED", refund_status="pending" if paid else "", refund_amount=b["amount"] if paid else 0,
@@ -439,8 +450,11 @@ def riders(u=Depends(admin)):
     rs = _riders()
     for r in rs:
         r.update({k: v for k, v in rider_unpaid(r["id"]).items() if k != "rider"})
-        ue = q("SELECT email FROM users WHERE rider_id=?", (r["id"],), one=True)
+        ue = q("SELECT id, email, password_hash FROM users WHERE rider_id=?", (r["id"],), one=True)
         r["email"] = ue["email"] if ue else ""
+        # a rider logs in with the mobile number and a password Admin makes here (or a code to his email)
+        r["user_id"] = ue["id"] if ue else None
+        r["has_pw"] = bool(ue and ue["password_hash"])
     apps = q("SELECT * FROM rider_apps ORDER BY created DESC LIMIT 50")
     for a in apps:
         a["docs"] = {k: (file_url(v) if v != "sample" else "sample") for k, v in jl(a["docs"], {}).items()}
@@ -463,10 +477,15 @@ async def save_rider(req: Request, u=Depends(superadmin)):
         other = q("SELECT rider_id FROM users WHERE lower(email)=? AND deleted=0", (email,), one=True)
         if other and other["rider_id"] != (int(b["id"]) if b.get("id") else None):
             raise HTTPException(400, "Another account already uses this email")
+    try:
+        rate, per_job = float(b.get("rate") or 10), float(b.get("per_job") or 0)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Enter the pay per km and per job as numbers")
+    if rate < 0 or per_job < 0:
+        raise HTTPException(400, "Pay cannot be negative")
     vals = dict(name=name, phone=phone, skill=skill, vehicle=b.get("vehicle") or ("Van" if skill == "driver" else "Bike"),
                 vehicle_no=(b.get("vehicle_no") or "").upper()[:20], pay_type=b.get("pay_type") or "freelancer",
-                rate=float(b.get("rate") or 10), per_job=float(b.get("per_job") or 0),
-                can_deliver=1 if b.get("can_deliver", 1) else 0)
+                rate=rate, per_job=per_job, can_deliver=1 if b.get("can_deliver", 1) else 0)
     if b.get("id"):
         if dup and dup["rider_id"] != int(b["id"]):
             raise HTTPException(400, "Another account already uses this number")
@@ -486,7 +505,8 @@ async def save_rider(req: Request, u=Depends(superadmin)):
     if b.get("territory_id") and skill == "collector":
         await territory_update(b["territory_id"], _FakeReq({"rider_id": rid}), u)
     audit(u, "save_rider", f"{name} ({skill})")
-    return {"ok": True, "id": rid}
+    ru = q("SELECT id FROM users WHERE rider_id=?", (rid,), one=True)
+    return {"ok": True, "id": rid, "user_id": ru["id"] if ru else None, "new": not b.get("id")}
 
 
 class _FakeReq:
@@ -775,8 +795,10 @@ async def mark_settlement(req: Request, u=Depends(finance_staff)):
 async def make_payout(req: Request, u=Depends(finance_staff)):
     """Pays a rider for every finished, unpaid job. Cash the rider still holds is deducted from the payout."""
     b = await req.json()
-    p = rider_unpaid(int(b["rider_id"]))
-    if not p["jobs"] and not p["cash_in_hand"]:
+    p = rider_unpaid(num(b.get("rider_id")))
+    if not p["rider"]:
+        raise HTTPException(404, "Rider not found")
+    if not p["jobs"] and not p["cash_in_hand"] and not p["handed_over"]:
         raise HTTPException(400, "Nothing to settle for this rider")
     rid = p["rider"]["id"]
     pid = x("INSERT INTO payouts(rider_id,created,period_from,period_to,jobs,km,earned,cash_adjusted,net,status,paid_at,"
@@ -784,8 +806,9 @@ async def make_payout(req: Request, u=Depends(finance_staff)):
                                                      p["earned"], p["cash_in_hand"], p["net"], "paid", now(),
                                                      (b.get("ref") or "")[:40]))
     x("UPDATE bookings SET payout_id=? WHERE rider_id=? AND delivered_at IS NOT NULL AND payout_id IS NULL", (pid, rid))
+    x("UPDATE rider_credits SET payout_id=? WHERE rider_id=? AND payout_id IS NULL", (pid, rid))
     if p["cash_in_hand"]:
-        x("UPDATE bookings SET cash_settled=1 WHERE rider_id=? AND cash_amount>0 AND cash_settled=0", (rid,))
+        x(f"UPDATE bookings SET cash_settled=1 WHERE {CASH_HELD}", (rid,))
         x("INSERT INTO cash_deposits(rider_id,ts,amount,method,ref,admin) VALUES(?,?,?,?,?,?)",
           (rid, now(), p["cash_in_hand"], "Adjusted in payout", f"PAYOUT-{pid}", u["name"]))
     msg = (f"{rupee(p['net'])} paid for {p['jobs']} jobs" if p["net"] >= 0 else
@@ -798,11 +821,13 @@ async def make_payout(req: Request, u=Depends(finance_staff)):
 @router.post("/api/admin/cash-deposit")
 async def cash_deposit(req: Request, u=Depends(finance_staff)):
     b = await req.json()
-    p = rider_unpaid(int(b["rider_id"]))
+    p = rider_unpaid(num(b.get("rider_id")))
+    if not p["rider"]:
+        raise HTTPException(404, "Rider not found")
     if not p["cash_in_hand"]:
         raise HTTPException(400, "This rider holds no cash")
     rid = p["rider"]["id"]
-    x("UPDATE bookings SET cash_settled=1 WHERE rider_id=? AND cash_amount>0 AND cash_settled=0", (rid,))
+    x(f"UPDATE bookings SET cash_settled=1 WHERE {CASH_HELD}", (rid,))
     x("INSERT INTO cash_deposits(rider_id,ts,amount,method,ref,admin) VALUES(?,?,?,?,?,?)",
       (rid, now(), p["cash_in_hand"], b.get("method") or "Cash at office", (b.get("ref") or "")[:40], u["name"]))
     notify_rider(rid, "Cash deposit recorded", f"{rupee(p['cash_in_hand'])} received", "#/r/earnings")
@@ -1012,7 +1037,7 @@ async def save_staff(req: Request, u=Depends(superadmin)):
 # ------------------------------------------------------------------ settings
 EDITABLE = ["slot_capacity", "offer_window", "geofence_m", "sim_speed", "max_jobs", "collection_fee", "free_above",
             "delivery_base", "delivery_per_km", "delivery_cold_fee", "per_job_incentive", "pickup_fee", "wider_fallback",
-            "sla_minutes", "med_delivery_fee", "med_free_above", "reminder_hour", "referral_reward", "referral_welcome",
+            "direct_calls", "sla_minutes", "med_delivery_fee", "med_free_above", "reminder_hour", "referral_reward", "referral_welcome",
             "wallet_max_pct", "temp_min", "temp_max"]
 
 

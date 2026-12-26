@@ -37,6 +37,9 @@ async def lifespan(_app):
     v8.migrate()
     v9.migrate()
     v10.migrate()
+    if not C.DEMO_MODE:      # live service: a rider is where the phone says, never a simulated position
+        from core.db import x
+        x("UPDATE riders SET gps_mode='device' WHERE gps_mode!='device'")
     task = asyncio.create_task(sim_loop())
     yield
     task.cancel()

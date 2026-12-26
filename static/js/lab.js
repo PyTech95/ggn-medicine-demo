@@ -7,9 +7,9 @@ async function labPage(tab = 'samples') {
   $('#app').innerHTML = deskShell('lab', S.user.name, LAB_TABS, tab, '<div id="lab">Loading…</div>');
   refreshBell();
   const load = async (month) => { const d = await api('GET', '/api/lab/home' + (month ? '?month=' + month : '')).catch(() => null); if (d) S.lab = d; return d; };
-  if (tab === 'samples') { S.labFilter = S.labFilter || 'all'; every(5000, async () => { const d = await load(); if (d && $('#lab')) $('#lab').innerHTML = labSamples(d); }); }
-  else if (tab === 'receive') { await load(); $('#lab').innerHTML = labReceive(); every(3000, async () => { const d = await load(); if (d && $('#incoming')) $('#incoming').innerHTML = labIncoming(d); }); }
-  else if (tab === 'pickups') { await load(); $('#lab').innerHTML = labPickups(S.lab); every(4000, async () => { const d = await load(); if (d && $('#plist')) $('#plist').innerHTML = pickupRows(d); }); }
+  if (tab === 'samples') { S.labFilter = S.labFilter || 'all'; every(5000, async () => { const d = await load(); if (d && $('#lab')) setHtml($('#lab'), labSamples(d)); }); }
+  else if (tab === 'receive') { await load(); $('#lab').innerHTML = labReceive(); every(3000, async () => { const d = await load(); if (d && $('#incoming')) setHtml($('#incoming'), labIncoming(d)); }); }
+  else if (tab === 'pickups') { await load(); $('#lab').innerHTML = labPickups(S.lab); every(4000, async () => { const d = await load(); if (d && $('#plist')) setHtml($('#plist'), pickupRows(d)); }); }
   else if (tab === 'tests') { await load(); $('#lab').innerHTML = labTests(S.lab); }
   else if (tab === 'plan') { planPanel('#lab'); }
   else if (tab === 'clinics') { labClinics(); }
@@ -64,16 +64,16 @@ async function reportModal(id, code) {
     <p class="small muted">${esc(p.patient_name)}${p.age ? ' · ' + p.age + ' yrs' : ''}${p.gender ? ' · ' + esc(p.gender) : ''}. The patient is notified and sees the report through a private link.</p>
     ${p.params.length ? `<div class="sec">Result values <span class="tiny muted">for the smart report and trends</span></div>${resultRows(p)}${p.demo ? '<button class="btn sm plain" onclick="fillDemoValues()">Fill sample values (demo)</button>' : ''}` : ''}
     <label class="f" for="rfile">Signed report file (PDF or image)</label><input class="in" type="file" id="rfile" accept=".pdf,image/*">
-    <div class="row mt"><button class="btn ghost" id="rsamp">Use a sample report</button><button class="btn green" id="rup">Upload and notify</button></div>`, { wide: true, nofocus: true });
+    <div class="row mt">${p.demo ? '<button class="btn ghost" id="rsamp">Use a sample report</button>' : '<button class="btn ghost" onclick="closeModal()">Cancel</button>'}<button class="btn green" id="rup">Upload and notify</button></div>`, { wide: true, nofocus: true });
   const send = async sample => {
     const fd = new FormData();
     const f = $('#rfile').files[0];
-    if (!sample && !f) return toast('Choose a file or use the sample report', 'err');
+    if (!sample && !f) return toast(p.demo ? 'Choose a file or use the sample report' : 'Choose the signed report file (PDF or image)', 'err');
     if (p.params.length && !await saveResults(id, true)) return;
     if (f && !sample) fd.append('file', f); fd.append('sample', sample ? '1' : '0');
     if (await act(() => api('POST', `/api/lab/bookings/${id}/report`, undefined, fd), 'Report uploaded; patient notified')) { closeModal(); route(); }
   };
-  $('#rup').onclick = () => send(false); $('#rsamp').onclick = () => send(true);
+  $('#rup').onclick = () => send(false); if ($('#rsamp')) $('#rsamp').onclick = () => send(true);
 }
 function resultRows(p) {
   return `<div class="scroll-x"><table class="tbl rtbl"><thead><tr><th>Parameter</th><th>Value</th><th>Unit</th><th>Range low</th><th>Range high</th></tr></thead><tbody>

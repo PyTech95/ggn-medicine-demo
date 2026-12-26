@@ -19,8 +19,11 @@ B = f"http://127.0.0.1:{PORT}"
 @pytest.fixture(scope="module", autouse=True)
 def server():
     data = tempfile.mkdtemp()
-    env = dict(os.environ, DATA_DIR=data, DEMO_MODE="1")
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    sys.path.insert(0, os.path.join(root, "tests"))
+    from clock import Clock
+    # the server believes it is 11:00 IST: shops are open and slots exist whatever hour the suite runs at
+    env = dict(os.environ, DATA_DIR=data, DEMO_MODE="1", **Clock("11:00").env())
     p = subprocess.Popen([sys.executable, "-m", "uvicorn", "app:app", "--port", str(PORT)], cwd=root, env=env,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for _ in range(60):
@@ -59,6 +62,20 @@ def call(method, path, phone=None, ok=True, **kw):
 
 PATIENT, DEEPAK, LAB, ADMIN, DIST, SUNIL, RAVI = ("9810000001", "9810000014", "9810000101", "9810000999",
                                                    "9810000201", "9810000016", "9810000018")
+
+
+def take_job(bid, phone, secs=8):
+    """The rider under test takes the job: he accepts the offer if dispatch chose him; if dispatch rightly chose a
+    nearer or freer rider (earlier tests leave riders busy), Admin assigns the job to him."""
+    t = time.time()
+    while time.time() - t < secs:
+        if any(o["id"] == bid for o in call("GET", "/api/rider/home", phone)["offers"]):
+            call("POST", f"/api/rider/offers/{bid}/accept", phone)
+            return "accepted"
+        time.sleep(1)
+    rid = next(r["id"] for r in call("GET", "/api/admin/riders", ADMIN)["riders"] if r["phone"] == phone)
+    call("POST", f"/api/admin/bookings/{bid}/assign", ADMIN, json={"rider_id": rid})
+    return "assigned"
 
 
 def wait_until(fn, secs=60, step=1.0):
@@ -423,8 +440,7 @@ def test_v4_referral_wallet_temperatures_smart_report_share_consult():
     assert b["wallet_used"] == int(lipid["price"] * 0.10) and b["amount"] == full - b["wallet_used"]
     assert call("GET", "/api/patient/wallet", "7344445555")["balance"] == 500 - b["wallet_used"]
     bid = b["id"]
-    wait_until(lambda: next((o for o in call("GET", "/api/rider/home", DEEPAK)["offers"] if o["id"] == bid), None))
-    call("POST", f"/api/rider/offers/{bid}/accept", DEEPAK)
+    take_job(bid, DEEPAK)
     route = call("GET", "/api/rider/route", DEEPAK)
     assert any(s["id"] == bid and s["kind"] == "visit" for s in route["stops"]) and route["maps_url"].startswith("https://www.google.com/maps/dir/")
     call("POST", f"/api/jobs/{bid}/action", DEEPAK, json={"action": "call_main", "result": "confirmed"})

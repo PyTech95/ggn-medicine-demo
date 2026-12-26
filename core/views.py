@@ -2,9 +2,15 @@
 from . import config as C
 from . import geo
 from .common import file_url, flags, report_url, track_url
-from .db import jl, now, q
+from .db import jl, now, q, setting
 
 RIDER_SPEED_KMH = 25.0
+
+
+def direct_dial():
+    """Until masked calling is connected, Admin may let the rider and the customer phone each other directly
+    (Settings). Off by default: then no phone number ever reaches the other side's app."""
+    return bool(setting("direct_calls")) and not C.integrations()["calls"]
 
 
 def booking_view(b, role="patient", light=False):
@@ -60,6 +66,9 @@ def booking_view(b, role="patient", light=False):
     if role == "patient":
         b.pop("handover_otp", None)
         b.pop("pod_otp", None)
+        if r and direct_dial() and b["status"] in ("CONFIRMED", "EN_ROUTE", "ARRIVED"):
+            ph = q("SELECT phone FROM riders WHERE id=?", (r["id"],), one=True)
+            b["dial_rider"] = ph["phone"] if ph else None
     elif role == "lab":
         if b["status"] == "TO_LAB" and demo:
             b["demo_otp"] = b.get("handover_otp")
@@ -78,11 +87,23 @@ def booking_view(b, role="patient", light=False):
         b.pop("pod_otp", None)
         if b["type"] == "delivery":
             b.pop("handover_otp", None)
+        # The customer's phone numbers never go to the rider's app. Only when Admin has allowed direct calls (and
+        # masked calling is not connected) does the rider get the number to dial, and only while the job is open.
+        b["has_alt"] = bool(b.get("contact_alt"))
+        open_now = b["status"] in ("ASSIGNED", "CONFIRMING", "UNREACHABLE", "CONFIRMED", "EN_ROUTE", "ARRIVED",
+                                   "OUT_FOR_DELIVERY", "AT_DROP")
+        if direct_dial() and open_now and b.get("contact_main"):
+            b["dial"] = {"main": b.get("contact_main"), "alt": b.get("contact_alt") or None}
+        b.pop("contact_main", None)
+        b.pop("contact_alt", None)
     elif role == "distributor":
         b.pop("verify_code", None)
         b.pop("handover_otp", None)
-        # the warehouse reads the OTP to the rider for returns; the recipient gets it by SMS for deliveries
-        if b.get("subtype") != "return" and not demo:
+        # The sender can read the delivery OTP while the order is open. The customer gets it by SMS when SMS is
+        # connected (flags.otp_sms); when it is not, or the customer cannot find the SMS, the distributor passes it on.
+        # For returns the warehouse reads it to the rider. A patient's medicine order is different: there the rider
+        # tells the OTP to the shop, so the shop must not see it beforehand.
+        if b.get("subtype") == "patient" or b["status"] in ("DELIVERED", "CANCELLED", "RETURNED"):
             b.pop("pod_otp", None)
     elif role == "track":
         for k in ("verify_code", "handover_otp", "pod_otp", "contact_main", "contact_alt", "utr", "rp_payment",

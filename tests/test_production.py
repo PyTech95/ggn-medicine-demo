@@ -39,6 +39,9 @@ def server():
                MAIL_FROM="Swansetu <no-reply@swansetu.test>", SUPPORT_PHONE="+91 98100 12345",
                SUPPORT_EMAIL="care@swansetu.test", TEST_OTP_PHONES=REVIEW, TEST_OTP=REVIEW_OTP,
                APP_SECRET="test-secret", PUBLIC_URL=B)
+    sys.path.insert(0, os.path.join(ROOT, "tests"))
+    from clock import Clock
+    env.update(Clock("11:00").env())   # daytime on the server's clock, whatever hour the suite runs at
     # set the Super Admin password the way the go-live script does (typed at a prompt)
     subprocess.run([sys.executable, "-m", "core.manage", "admin", "--name", "Owner", "--phone", ADMIN,
                     "--email", "owner@swansetu.test"], cwd=ROOT, env=env, input="Owner#Pass1\nOwner#Pass1\n",
@@ -175,3 +178,53 @@ def test_store_reviewer_login():
     assert post("/api/auth/verify-otp", json={"ident": REVIEW, "otp": "111111"}).status_code == 400
     v = post("/api/auth/verify-otp", json={"ident": REVIEW, "otp": REVIEW_OTP})
     assert v.ok and v.json()["user"]["role"] == "patient"
+
+
+def test_live_service_has_no_pretend_calls_moving_riders_or_sample_reports():
+    """What must be true on day one: a rider is where his phone says, a call that cannot be placed is not logged as
+    placed, the patient's number stays out of the rider's app, a lab cannot publish the demo's sample report, and a
+    weak GPS reading never blocks the lab or strands the rider."""
+    adm = pytest.admin
+    r = post("/api/admin/riders", adm, json={"name": "Rohit Kumar", "phone": "9711100401", "skill": "collector", "rate": 10, "per_job": 20})
+    assert r.ok, r.text
+    assert r.json()["new"] and r.json()["user_id"]
+    row = next(u for u in get("/api/admin/riders", adm).json()["riders"] if u["phone"] == "9711100401")
+    uid = row["id"]
+    assert row["user_id"] == r.json()["user_id"] and row["has_pw"] is False
+    # a rider added by hand gets his login from Admin: mobile number + a password shown once
+    pw = post(f"/api/admin/users/{row['user_id']}/password", adm).json()["password"]
+    assert post("/api/auth/password-login", json={"ident": "9711100401", "password": pw, "door": "staff"}).status_code == 403
+    rt = post("/api/auth/password-login", json={"ident": "9711100401", "password": pw}).json()["token"]
+    assert post("/api/admin/riders", adm, json={"name": "X", "phone": "9711100402", "rate": "abc"}).status_code == 400
+    v = post("/api/auth/verify-otp", json={"ident": REVIEW, "otp": REVIEW_OTP})
+    assert v.ok, v.text
+    pt = v.json()["token"]
+    addr = post("/api/patient/addresses", pt, json={"label": "Home", "house": "H 12", "lat": 28.4441, "lng": 77.0668}).json()
+    home = get("/api/patient/home", pt).json()
+    cfg = get("/api/config").json()
+    assert cfg["settings"]["direct_calls"] == 0
+    free = [s for s in get("/api/slots", params={"date": cfg["today"], "zone": addr["zone_id"]}).json() if not s["full"] and not s["past"]]
+    b = post("/api/bookings", pt, json={"member_id": home["members"][0]["id"], "address_id": addr["id"], "lab_id": pytest.lab,
+                                        "test_ids": [pytest.test_id], "date": cfg["today"], "slot": free[0]["slot"],
+                                        "contact_main": REVIEW, "contact_alt": "9711100999", "pay_method": "cash"}).json()
+    bid = b["id"]
+    assert post(f"/api/admin/bookings/{bid}/assign", adm, json={"rider_id": uid}).ok
+    view = get(f"/api/bookings/{bid}", rt).json()
+    assert "contact_main" not in view and "contact_alt" not in view and REVIEW not in str(view) and view["has_alt"] is True
+    assert "dial" not in view
+    c = post("/api/calls/connect", rt, json={"booking_id": bid, "target": "main"})
+    assert c.status_code == 400 and "not connected" in c.json()["error"]
+    assert post(f"/api/jobs/{bid}/action", rt, json={"action": "office_call"}).json()["status"] == "UNREACHABLE"
+    al = [a for a in get("/api/admin/dashboard", adm).json()["alerts"] if a["kind"] == "unreachable"]
+    assert al and "call the patient" in al[0]["text"] and REVIEW in al[0]["sub"]
+    assert post(f"/api/admin/bookings/{bid}/followup", adm, json={"result": "confirmed"}).ok
+    assert post(f"/api/jobs/{bid}/action", rt, json={"action": "start_trip"}).json()["status"] == "EN_ROUTE"
+    # nobody moves a rider on the live service
+    pos = lambda: next((u["lat"], u["lng"]) for u in get("/api/admin/riders", adm).json()["riders"] if u["id"] == uid)
+    p0 = pos()
+    time.sleep(5)
+    assert pos() == p0
+    far = post(f"/api/jobs/{bid}/action", rt, json={"action": "arrive"})
+    assert far.status_code == 400 and "away" in far.json()["error"]
+    assert post(f"/api/jobs/{bid}/action", rt, json={"action": "arrive", "override": True}).json()["status"] == "ARRIVED"
+    assert any(a["kind"] == "geo" for a in get("/api/admin/dashboard", adm).json()["alerts"])

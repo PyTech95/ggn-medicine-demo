@@ -14,8 +14,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from . import geo
 from . import integrations as I
 from .auth import auth, digits, need
-from .common import (ACTIVE, abs_url, code4, day_start, event, get_b, next_code, notify_rider, today_ist, token,
-                     track_url, upd)
+from .common import (ACTIVE, abs_url, code4, day_start, event, flags, get_b, next_code, notify_rider, num, set_flags,
+                     today_ist, token, track_url, upd)
 from .db import jl, now, q, setting, x
 from .dispatch import check_serviceable, dispatch
 from .finance import dist_statement
@@ -67,6 +67,19 @@ def dist_home(ud=Depends(dist_of)):
             "fail_reasons": FAIL_REASONS, "statement": st}
 
 
+def send_delivery_otp(b, d):
+    """The receiver's OTP goes by SMS when SMS is connected. Whether it really went is kept on the order: when it did
+    not, the distributor's screen says so and offers to send it on WhatsApp, so a delivery is never stuck at the door
+    for an OTP nobody received."""
+    sent = I.send_sms(b["contact_main"], "delivery_otp",
+                      f"Your order from {d['name']} is on its way. Share OTP {b['pod_otp']} with the rider. "
+                      f"Track: {abs_url(track_url(b))}")
+    f = flags(b)
+    f["otp_sms"] = bool(sent)
+    set_flags(b["id"], f)
+    return sent
+
+
 def _create(d, body, actor="distributor"):
     rc = q("SELECT * FROM recipients WHERE id=? AND dist_id=?", (body.get("recipient_id"), d["id"]), one=True)
     if not rc:
@@ -77,22 +90,22 @@ def _create(d, body, actor="distributor"):
     items = []
     prods = {p["name"]: p for p in q("SELECT * FROM products WHERE dist_id=?", (d["id"],))}
     for it in body.get("items") or []:
-        name = (it.get("name") or "").strip()[:80]
-        qty = int(it.get("qty") or 0)
+        name = str(it.get("name") or "").strip()[:80]
+        qty = num(it.get("qty"))
         if not name or qty <= 0:
             continue
         p = prods.get(name)
         items.append({"name": name, "qty": qty, "batch": (it.get("batch") or "")[:20], "expiry": (it.get("expiry") or "")[:10],
                       "cold": int(p["cold_chain"]) if p else int(bool(it.get("cold")))})
-    packages = max(1, min(50, int(body.get("packages") or 1)))
+    packages = num(body.get("packages"), 1, 1, 50)
     if not items and not body.get("invoice_no"):
         raise HTTPException(400, "Add at least one item or an invoice number")
     cold = int(bool(body.get("cold_chain")) or any(i["cold"] for i in items))
     vehicle = "Van" if body.get("vehicle") == "Van" else "Bike"
-    value = int(body.get("invoice_value") or 0) or int(sum(i["qty"] * (prods[i["name"]]["mrp"] if i["name"] in prods
-                                                                       else 0) for i in items))
-    cod = max(0, int(body.get("cod_amount") or 0))
-    within = max(30, min(24 * 60, int(body.get("within_min") or 180)))
+    value = num(body.get("invoice_value"), 0, 0) or int(sum(i["qty"] * (prods[i["name"]]["mrp"] if i["name"] in prods
+                                                                           else 0) for i in items))
+    cod = num(body.get("cod_amount"), 0, 0)
+    within = num(body.get("within_min"), 180, 30, 24 * 60)
     subtype = "return" if body.get("subtype") == "return" else ""
     fee, km = delivery_fee(d, rc["lat"], rc["lng"], cold, vehicle)
     if subtype == "return":   # pick up at the pharmacy, bring back to the warehouse
@@ -117,10 +130,9 @@ def _create(d, body, actor="distributor"):
                       f"{', cold chain' if cold else ''}{f', COD ₹{cod:,}' if cod else ''}; fee ₹{fee} ({km} km)")
     b = get_b(bid)
     if subtype != "return":
-        I.send_sms(rc["phone"], "delivery_otp", f"Your order from {d['name']} is on its way. Share OTP {b['pod_otp']} "
-                                                f"with the rider. Track: {abs_url(track_url(b))}")
+        send_delivery_otp(b, d)
     dispatch({"id": bid})
-    return b
+    return get_b(bid)
 
 
 @router.post("/api/dist/orders")
@@ -153,11 +165,20 @@ async def import_orders(req: Request, ud=Depends(dist_of)):
             m = re.match(r"^(.*\S)\s*[xX×]\s*(\d+)\s*$", part.strip())
             if m:
                 items.append({"name": m.group(1).strip(), "qty": int(m.group(2))})
+        # a letter where a number belongs is reported for that line; the other lines still go through
+        bad = [f"{label} “{row[k]}” is not a number" for k, label in
+               (("invoice_value", "invoice value"), ("cod_amount", "COD amount"), ("packages", "packages"))
+               if row.get(k) and num(row[k], None) is None]
+        if bad:
+            errors.append(f"Line {i}: " + "; ".join(bad))
+            continue
+        if not items and not row.get("invoice_no"):
+            errors.append(f"Line {i}: add items like “Paracetamol 650 mg x 3” or an invoice number")
+            continue
         try:
             b = _create(d, {"recipient_id": rc["id"], "invoice_no": row.get("invoice_no"),
-                            "invoice_value": int(float(row.get("invoice_value") or 0)),
-                            "cod_amount": int(float(row.get("cod_amount") or 0)),
-                            "packages": int(row.get("packages") or 1),
+                            "invoice_value": row.get("invoice_value"), "cod_amount": row.get("cod_amount"),
+                            "packages": row.get("packages") or 1,
                             "cold_chain": row.get("cold_chain", "").lower() in ("1", "yes", "y", "true"), "items": items})
             made.append(b["code"])
         except HTTPException as e:
@@ -171,15 +192,35 @@ def reattempt(bid: int, ud=Depends(dist_of)):
     b = own_booking(u, bid)
     if b["status"] not in ("FAILED", "RETURNED", "RETURNING"):
         raise HTTPException(400, "Only failed or returned orders can be re-attempted")
-    if b["status"] in ("FAILED", "RETURNING") and b["rider_id"]:
+    kind = b.get("subtype") or ""
+    n = (b["attempt"] or 1) + 1
+    # A delivery to a customer gets a new OTP for the new attempt. A patient's medicine order keeps its one order OTP
+    # (patient, shop and rider all see the same code), and a return keeps the warehouse OTP.
+    otp = {"pod_otp": code4()} if kind == "" else {}
+    with_rider = b["status"] in ("FAILED", "RETURNING") and b["rider_id"]
+    if with_rider:
         # the rider still holds the parcel: send them back to the customer
-        upd(bid, status="OUT_FOR_DELIVERY", fail_reason=None, attempt=(b["attempt"] or 1) + 1, pod_otp=code4())
-        event(bid, "distributor", f"Re-attempt {(b['attempt'] or 1) + 1} requested; rider asked to deliver again")
+        upd(bid, status="OUT_FOR_DELIVERY", fail_reason=None, attempt=n, **otp)
+        event(bid, "distributor", f"Re-attempt {n} requested; rider asked to deliver again")
         notify_rider(b["rider_id"], "Deliver again", f"{b['code']} to {b['drop_name']}", f"#/r/j/{bid}")
     else:
-        upd(bid, status="BOOKED", rider_id=None, fail_reason=None, attempt=(b["attempt"] or 1) + 1, declined="[]",
-            pod_otp=code4(), sla_deadline=now() + 3 * 3600, delivered_at=None)
-        event(bid, "distributor", f"Re-attempt {(b['attempt'] or 1) + 1} booked from the warehouse")
+        upd(bid, status="BOOKED", rider_id=None, fail_reason=None, attempt=n, declined="[]",
+            sla_deadline=now() + 3 * 3600, delivered_at=None, **otp)
+        event(bid, "distributor", f"Re-attempt {n} booked from {'the shop' if kind == 'patient' else 'the warehouse'}")
+    if kind == "":
+        send_delivery_otp(get_b(bid), d)     # the customer must have the OTP of this attempt
+    if b.get("med_order_id"):
+        # the patient's order follows its delivery: it is on the way again, or waiting at the shop for a rider
+        from .db import update
+        from .common import notify
+        mo = q("SELECT * FROM med_orders WHERE id=?", (b["med_order_id"],), one=True)
+        if mo:
+            update("med_orders", mo["id"], status="OUT_FOR_DELIVERY" if with_rider else "CONFIRMED", updated=now())
+            notify(mo["user_id"], "Your medicines are coming again",
+                   f"{mo['code']}: {d['name']} is sending your order again. "
+                   + ("The rider is on the way to you." if with_rider else "A rider will collect it from the shop."),
+                   "#/p/meds")
+    if not with_rider:
         dispatch({"id": bid})
     return {"ok": True}
 
@@ -205,7 +246,10 @@ async def save_recipient(req: Request, ud=Depends(dist_of)):
     phone = digits(b.get("phone"))
     if not name or len(phone) != 10 or b.get("lat") in (None, "") or b.get("lng") in (None, ""):
         raise HTTPException(400, "Name, 10-digit phone and a map pin are required")
-    lat, lng = float(b["lat"]), float(b["lng"])
+    try:
+        lat, lng = float(b["lat"]), float(b["lng"])
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Put the pin on the map again")
     sv = check_serviceable(lat, lng)
     vals = (name, b.get("kind") or "Pharmacy", (b.get("contact") or "")[:60], phone, (b.get("address") or "")[:160],
             sv["sector"], lat, lng, sv["zone_id"], (b.get("gst") or "")[:20])

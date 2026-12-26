@@ -233,13 +233,54 @@ def accept_offer(b, r):
 
 
 def job_km_pay(b, r):
-    """Kilometres ridden for this job and what the rider earns for it."""
+    """Kilometres ridden for this job and what the rider earns for it. A rider who took the sample or parcel over
+    from another rider is paid for the kilometres from the handover point; the per-job amount went to the first
+    rider (see transfer_custody)."""
     f = flags(b)
     km = max(0.0, (r["km_today"] or 0) - f.get("km_start", r["km_today"] or 0))
     if km < 0.2:
-        km = round(geo.hav(b["lat"], b["lng"], *(_drop(b))) + 1.0, 1)
-    pay = km * (r["rate"] or 0) + (r["per_job"] or 0)
+        start = f.get("leg_from") or (b["lat"], b["lng"])
+        km = round(geo.hav(start[0], start[1], *(_drop(b))) + 1.0, 1)
+    pay = km * (r["rate"] or 0) + (0 if f.get("carried") else (r["per_job"] or 0))
     return round(km, 1), round(pay, 2)
+
+
+def refresh_status(rider_id):
+    """busy ⇄ available after jobs move between riders. Break and off duty are the rider's own choice."""
+    left = active_jobs(rider_id)
+    x("UPDATE riders SET status=? WHERE id=? AND status IN ('available','busy')",
+      ("busy" if left else "available", rider_id))
+
+
+CARRIED = ("COLLECTED", "TO_LAB", "OUT_FOR_DELIVERY", "AT_DROP", "FAILED", "RETURNING")
+
+
+def transfer_custody(b, to, actor, text):
+    """A collected sample or a picked-up parcel moves from one rider to another.
+
+    The first rider did the visit, so he is credited now for his kilometres and the per-job amount, and any cash he
+    took stays in his name. The second rider's kilometres count from the handover point."""
+    old = q("SELECT * FROM riders WHERE id=?", (b["rider_id"],), one=True) if b.get("rider_id") else None
+    f = flags(b)
+    if old and old["id"] != to["id"] and b["status"] in CARRIED:
+        km = max(0.0, (old["km_today"] or 0) - f.get("km_start", old["km_today"] or 0))
+        if km < 0.2:
+            start = f.get("leg_from") or (b["lat"], b["lng"])
+            km = geo.hav(start[0], start[1], old["lat"], old["lng"]) + 1.0
+        pay = km * (old["rate"] or 0) + (0 if f.get("carried") else (old["per_job"] or 0))
+        x("INSERT INTO rider_credits(rider_id,booking_id,ts,km,amount,note) VALUES(?,?,?,?,?,?)",
+          (old["id"], b["id"], now(), round(km, 1), round(pay, 2), f"{b['code']} handed to {to['name']}"))
+        f["carried"] = True
+        f["leg_from"] = [old["lat"], old["lng"]]
+    f["km_start"] = to["km_today"]
+    f.pop("handover", None)
+    f.pop("at_lab", None)
+    set_flags(b["id"], f)
+    upd(b["id"], rider_id=to["id"])
+    event(b["id"], actor, text)
+    if old:
+        refresh_status(old["id"])
+    refresh_status(to["id"])
 
 
 def _drop(b):
@@ -334,9 +375,10 @@ def tick():
     mult = setting("sim_speed") if C.DEMO_MODE else 1
     step = RIDER_SPEED_KMH * mult * 2 / 3600.0
     moving = set()
-    # a rider rides towards the job they acted on most recently
+    # Demo only: a rider rides towards the job they acted on most recently. In production nobody is moved by the
+    # server: a rider is where their phone last said, and the map never shows a made-up position.
     for b in q("SELECT * FROM bookings WHERE status IN ('EN_ROUTE','TO_LAB','OUT_FOR_DELIVERY','RETURNING') "
-               "AND rider_id IS NOT NULL ORDER BY updated DESC"):
+               "AND rider_id IS NOT NULL ORDER BY updated DESC") if C.DEMO_MODE else []:
         r = q("SELECT * FROM riders WHERE id=?", (b["rider_id"],), one=True)
         if not r or r["gps_mode"] != "sim" or r["id"] in moving:
             continue
@@ -399,8 +441,13 @@ def compute_alerts():
                                  f"{what} is {int(-left)} min past the deadline"),
                         "sub": f"{b['code']} · consider reassigning to a nearby rider", "booking_id": b["id"]})
     for b in q("SELECT * FROM bookings WHERE status='UNREACHABLE'"):
-        out.append({"kind": "unreachable", "level": "warn", "text": f"Booking {b['code']} pending",
-                    "sub": "Main and alternate numbers not reachable", "booking_id": b["id"]})
+        asked = flags(b).get("office_call")
+        out.append({"kind": "unreachable", "level": "warn",
+                    "text": f"Booking {b['code']}: call the patient" if asked else f"Booking {b['code']} pending",
+                    "sub": ("The rider asks the office to call the patient and confirm the visit" if asked else
+                            "The patient did not answer the rider’s calls")
+                           + f" · {b['patient_name']} · {b['contact_main'] or ''}"
+                           + (f" · alternate {b['contact_alt']}" if b["contact_alt"] else ""), "booking_id": b["id"]})
     for b in q("SELECT * FROM bookings WHERE pay_status='verifying'"):
         out.append({"kind": "payment", "level": "info", "text": f"UPI payment awaiting bank match · {b['code']}",
                     "sub": f"UTR {b['utr']} · ₹{b['amount']:,}", "booking_id": b["id"]})

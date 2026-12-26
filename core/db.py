@@ -214,6 +214,8 @@ CREATE TABLE IF NOT EXISTS partner_apps(id INTEGER PRIMARY KEY, kind TEXT, org T
   email TEXT DEFAULT '', address TEXT DEFAULT '', lat REAL, lng REAL, sector TEXT DEFAULT '', licence TEXT DEFAULT '',
   note TEXT DEFAULT '', status TEXT DEFAULT 'pending', created REAL, decided REAL, decided_by INTEGER,
   partner_id INTEGER, user_id INTEGER, reason TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS rider_credits(id INTEGER PRIMARY KEY, rider_id INTEGER, booking_id INTEGER, ts REAL,
+  km REAL DEFAULT 0, amount REAL DEFAULT 0, note TEXT DEFAULT '', payout_id INTEGER);
 CREATE TABLE IF NOT EXISTS site_cities(id INTEGER PRIMARY KEY, name TEXT, state TEXT DEFAULT '', lat REAL, lng REAL,
   status TEXT DEFAULT 'served', since TEXT DEFAULT '', customers INTEGER DEFAULT 0, samples INTEGER DEFAULT 0,
   deliveries INTEGER DEFAULT 0, partners INTEGER DEFAULT 0, note TEXT DEFAULT '', sample INTEGER DEFAULT 0,
@@ -228,7 +230,7 @@ TABLES = ["settings", "users", "sessions", "otps", "areas", "territories", "zone
           "events", "messages", "alerts", "notifications", "outbox", "coupons", "payouts", "cash_deposits",
           "settlements", "remittances", "audit", "mail_log", "med_orders", "tickets", "ticket_msgs", "enquiries",
           "results", "vitals", "shares", "consults", "wallet_tx", "reminders_sent", "partner_subs", "b2b_orders",
-          "med_msgs", "staff", "staff_leaves", "salary_slips", "partner_apps"]
+          "med_msgs", "staff", "staff_leaves", "salary_slips", "partner_apps", "rider_credits"]
 # site_cities and site_reviews are left out on purpose: a demo reset keeps the figures and reviews Admin entered.
 
 # Columns added after the first release. migrate() adds any that an older database is missing.
@@ -267,7 +269,9 @@ MIGRATIONS = [("rider_apps", "email", "TEXT DEFAULT ''"), ("users", "profile_of"
               ("distributors", "always_open", "INTEGER DEFAULT 0"), ("distributors", "online", "INTEGER DEFAULT 1"),
               ("clinics", "added_by_lab", "INTEGER"), ("clinics", "status", "TEXT DEFAULT 'active'"),
               ("clinics", "loc_token", "TEXT"), ("clinics", "loc_set", "INTEGER DEFAULT 1"),
-              ("recipients", "loc_token", "TEXT"), ("recipients", "loc_set", "INTEGER DEFAULT 1")]
+              ("recipients", "loc_token", "TEXT"), ("recipients", "loc_set", "INTEGER DEFAULT 1"),
+              # cash stays with the rider who took it, even when the sample or parcel moves to another rider
+              ("bookings", "cash_rider_id", "INTEGER")]
 
 DEFAULT_SETTINGS = {
     "slot_capacity": "2",        # visits per rider per slot (territory capacity = riders × this)
@@ -284,6 +288,7 @@ DEFAULT_SETTINGS = {
     "per_job_incentive": "15",
     "pickup_fee": "150",         # charged to a lab for each clinic-to-lab pickup
     "wider_fallback": "1",       # after neighbouring territories, try every other free rider before alerting Admin
+    "direct_calls": "0",         # until masked calling is connected: rider and customer may phone each other directly
     "med_delivery_fee": "40",    # patient medicine orders: flat delivery fee
     "med_free_above": "0",       # ... free above this order value (0 = always charged)
     "med_fee_base": "20",        # medicine delivery: base charge
@@ -342,6 +347,7 @@ def create_schema():
             have = {r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
             if col not in have:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
+        conn.execute("UPDATE bookings SET cash_rider_id=rider_id WHERE cash_amount>0 AND cash_rider_id IS NULL")
         conn.commit()
 
 

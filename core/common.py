@@ -35,6 +35,20 @@ def rupee(n):
     return "₹" + f"{int(round(n or 0)):,}"
 
 
+def num(v, default=0, lo=None, hi=None):
+    """A whole number typed by a person or read from a pasted sheet. Anything that is not a number counts as the
+    default, so a stray letter gives a clear message from the caller and never a server error."""
+    try:
+        n = int(float(str(v).replace(",", "").strip()))
+    except (TypeError, ValueError, OverflowError):
+        n = default
+    if lo is not None:
+        n = max(lo, n)
+    if hi is not None:
+        n = min(hi, n)
+    return n
+
+
 def event(booking_id, actor, text, ts=None):
     x("INSERT INTO events(booking_id, ts, actor, text) VALUES(?,?,?,?)", (booking_id, ts or now(), actor, text))
 

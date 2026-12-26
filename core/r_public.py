@@ -41,10 +41,11 @@ def config():
             "areas": q("SELECT * FROM areas ORDER BY name"), "zones": zones,
             "territories": q("SELECT * FROM territories ORDER BY sort"),
             "labs": q("SELECT id, name, sector, address, lat, lng, accreditation FROM labs WHERE active=1"),
-            "clinics": q("SELECT * FROM clinics WHERE active=1"), "slots": SLOTS, "today": today_ist().isoformat(),
+            "clinics": q("SELECT id, name, sector, lat, lng FROM clinics WHERE active=1"), "slots": SLOTS,
+            "today": today_ist().isoformat(),
             "settings": {k: setting(k) for k in ("slot_capacity", "offer_window", "geofence_m", "collection_fee",
                                                  "free_above", "sla_minutes", "sim_speed", "max_jobs", "pickup_fee",
-                                                 "pay_now_off", "door_cancel_fee", "location_required",
+                                                 "pay_now_off", "door_cancel_fee", "location_required", "direct_calls",
                                                  "wallet_max_pct", "wallet_min_order", "welcome_bonus",
                                                  "referral_reward", "referral_welcome", "wallet_on_meds")}}
 
@@ -262,6 +263,9 @@ async def call_connect(req: Request, u=Depends(auth)):
         to = rider["phone"] if rider else ""
     if not to:
         raise HTTPException(400, "No number to call")
+    if not C.integrations()["calls"] and not C.DEMO_MODE:
+        # no pretend calls on the live service: nothing is logged as a call that was never placed
+        raise HTTPException(400, "Phone calls from the app are not connected yet. Use the chat, or ask the office to call.")
     res = I.connect_call(frm, to, b["code"])
     event(b["id"], u["role"], f"Masked call placed to {'alternate' if target == 'alt' else 'main'} number"
           if u["role"] == "rider" else "Patient called the collector through the masked line")

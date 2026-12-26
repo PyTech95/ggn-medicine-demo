@@ -43,15 +43,36 @@ def recent_months(n=4):
     return out
 
 
+# Cash is owed by the rider who took it from the patient or customer, not by whoever holds the box later.
+CASH_HELD = "COALESCE(cash_rider_id, rider_id)=? AND cash_amount>0 AND cash_settled=0"
+
+
+def rider_credit(rider_id, since=None, unpaid=True):
+    """Pay for the part of a job a rider did before handing the sample or parcel to another rider."""
+    where, args = "rider_id=?", [rider_id]
+    if unpaid:
+        where += " AND payout_id IS NULL"
+    if since is not None:
+        where += " AND ts>=?"
+        args.append(since)
+    c = q(f"SELECT COUNT(*) AS n, COALESCE(SUM(km),0) AS km, COALESCE(SUM(amount),0) AS pay, MIN(ts) AS since "
+          f"FROM rider_credits WHERE {where}", tuple(args), one=True)
+    return c
+
+
 def rider_unpaid(rider_id):
     r = q("SELECT * FROM riders WHERE id=?", (rider_id,), one=True)
     u = q("SELECT COUNT(*) AS jobs, COALESCE(SUM(rider_km),0) AS km, COALESCE(SUM(rider_pay),0) AS pay, "
           "MIN(delivered_at) AS since FROM bookings WHERE rider_id=? AND delivered_at IS NOT NULL AND payout_id IS NULL",
           (rider_id,), one=True)
-    cash = q("SELECT COALESCE(SUM(cash_amount),0) AS c, COUNT(*) AS n FROM bookings WHERE rider_id=? AND cash_amount>0 "
-             "AND cash_settled=0", (rider_id,), one=True)
-    return {"rider": r, "jobs": u["jobs"], "km": round(u["km"], 1), "earned": round(u["pay"]), "since": u["since"],
-            "cash_in_hand": round(cash["c"]), "cash_jobs": cash["n"], "net": round(u["pay"] - cash["c"])}
+    cash = q(f"SELECT COALESCE(SUM(cash_amount),0) AS c, COUNT(*) AS n FROM bookings WHERE {CASH_HELD}",
+             (rider_id,), one=True)
+    cr = rider_credit(rider_id)     # visits whose sample or parcel he then handed to another rider
+    pay = u["pay"] + cr["pay"]
+    since = min([t for t in (u["since"], cr["since"]) if t] or [None]) if (u["since"] or cr["since"]) else None
+    return {"rider": r, "jobs": u["jobs"], "handed_over": cr["n"], "km": round(u["km"] + cr["km"], 1),
+            "earned": round(pay), "since": since, "cash_in_hand": round(cash["c"]), "cash_jobs": cash["n"],
+            "net": round(pay - cash["c"])}
 
 
 def dist_statement(dist_id, since=None):

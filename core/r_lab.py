@@ -9,9 +9,8 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from . import config as C
 from . import geo
 from .auth import auth, need
-from .common import (code4, event, flags, get_b, log_temp, next_code, notify, notify_patient, notify_role,
-                     today_ist, token,
-                     upd)
+from .common import (code4, event, flags, get_b, log_temp, next_code, notify, notify_patient, notify_role, num,
+                     today_ist, token, upd)
 from .db import now, q, x
 from .dispatch import dispatch, finish_job
 from .finance import lab_statement, recent_months
@@ -21,6 +20,22 @@ from .views import booking_view
 router = APIRouter()
 REJECT_REASONS = ["Sample clotted", "Haemolysed sample", "Insufficient quantity", "Wrong tube used", "Tube leaked",
                   "Label missing or unclear"]
+
+
+def lab_serves(lab, c):
+    """May this lab collect from this clinic? The same rule the clinic's own screen uses for which labs it can send
+    to: a chain's clinic belongs to that chain's labs, a clinic a lab added belongs to that lab, and an independent
+    clinic may use any lab. A lab never sees another lab's clinics."""
+    if c.get("chain"):
+        return (lab.get("chain") or "").lower() == c["chain"].lower()
+    if c.get("added_by_lab"):
+        return c["added_by_lab"] == lab["id"]
+    return True
+
+
+def lab_clinic_points(lab):
+    return [{k: c.get(k) for k in ("id", "name", "sector", "lat", "lng")}
+            for c in q("SELECT * FROM clinics WHERE active=1 ORDER BY name") if lab_serves(lab, c)]
 
 
 def lab_of(u=Depends(auth)):
@@ -40,7 +55,7 @@ def lab_home(ul=Depends(lab_of), month: str = ""):
     month = month if month in months else months[0]
     return {"lab": lab, "user": u, "bookings": [booking_view(b, "lab", light=True) for b in bks],
             "tests": q("SELECT * FROM tests WHERE lab_id=? ORDER BY is_package DESC, name", (lab["id"],)),
-            "clinics": q("SELECT * FROM clinics WHERE active=1"), "statement": lab_statement(lab["id"], month),
+            "clinics": lab_clinic_points(lab), "statement": lab_statement(lab["id"], month),
             "months": months, "reject_reasons": REJECT_REASONS}
 
 
@@ -52,22 +67,22 @@ async def lab_test_upsert(req: Request, ul=Depends(lab_of)):
         t = q("SELECT * FROM tests WHERE id=? AND lab_id=?", (b["id"], lab["id"]), one=True)
         if not t:
             raise HTTPException(404, "Test not found")
-        price = int(b.get("price", t["price"]) or 0)
+        price = num(b.get("price", t["price"]))
         if price <= 0:
             raise HTTPException(400, "Enter a price above zero")
         x("UPDATE tests SET price=?, fasting=?, active=?, sla_min=? WHERE id=?",
           (price, int(bool(b.get("fasting", t["fasting"]))), int(bool(b.get("active", 1))),
-           max(30, int(b.get("sla_min") or t["sla_min"])), t["id"]))
+           max(30, num(b.get("sla_min"), t["sla_min"]) or t["sla_min"]), t["id"]))
     else:
         name = (b.get("name") or "").strip()[:80]
-        price = int(b.get("price") or 0)
+        price = num(b.get("price"))
         if not name or price <= 0:
             raise HTTPException(400, "Enter a name and price")
         pkg = 1 if b.get("is_package") else 0
         x("INSERT INTO tests(lab_id,name,price,fasting,sla_min,category,is_package,includes,mrp,tubes) "
           "VALUES(?,?,?,?,?,?,?,?,?,?)", (lab["id"], name, price, int(bool(b.get("fasting"))),
                                            360 if pkg else 240, "Package" if pkg else (b.get("category") or "Test"),
-                                           pkg, (b.get("includes") or "")[:300], int(b.get("mrp") or 0),
+                                           pkg, (b.get("includes") or "")[:300], num(b.get("mrp")),
                                            3 if pkg else 1))
     return {"ok": True}
 
@@ -77,24 +92,33 @@ async def lab_receive(req: Request, ul=Depends(lab_of)):
     u, lab = ul
     body = await req.json()
     box = str(body.get("box_id", "")).strip().upper()
+    if not box:
+        raise HTTPException(400, "Scan the box QR or type the box ID printed on it")
     b = q("SELECT * FROM bookings WHERE box_id=? AND status='TO_LAB'", (box,), one=True) or \
         q("SELECT * FROM bookings WHERE box_id=? ORDER BY id DESC", (box,), one=True)
     if not b:
-        raise HTTPException(404, f"No shipment found with box {box}")
+        raise HTTPException(400, f"No shipment found with box {box}. Check the ID on the box.")
     if b["lab_id"] != lab["id"]:
         raise HTTPException(403, f"{box} is addressed to another lab. Do not accept it.")
     if b["status"] != "TO_LAB":
         raise HTTPException(400, f"{box} is not on its way to the lab (status: {b['status']})")
-    if not flags(b).get("at_lab"):
-        r = q("SELECT * FROM riders WHERE id=?", (b["rider_id"],), one=True)
-        d = geo.hav(r["lat"], r["lng"], lab["lat"], lab["lng"])
-        if d > 0.2:
-            raise HTTPException(400, f"Rider is still {d:.1f} km away")
     if str(body.get("otp", "")).strip() != b["handover_otp"]:
         raise HTTPException(400, "Handover OTP does not match. Ask the rider for the OTP in their app.")
-    tubes = int(body.get("tubes") or 0)
+    tubes = num(body.get("tubes"))
     if tubes < 1:
         raise HTTPException(400, "Count the tubes or boxes received")
+    # The OTP is the proof that the rider is at the counter with the box. If the rider's phone last reported a place
+    # away from the lab (weak GPS indoors, location switched off), the receipt still goes through: a sample must
+    # never be refused at the lab door because of a map reading. It is written in the log and Admin is told.
+    far = ""
+    r = q("SELECT * FROM riders WHERE id=?", (b["rider_id"],), one=True)
+    if r and not flags(b).get("at_lab"):
+        d = geo.hav(r["lat"], r["lng"], lab["lat"], lab["lng"])
+        if d > 0.3:
+            far = f"; the rider’s phone showed {d:.1f} km from the lab"
+            x("INSERT INTO alerts(ts,kind,text,booking_id,rider_id) VALUES(?,?,?,?,?)",
+              (now(), "geo", f"{b['code']}: {lab['name']} received box {box} with the OTP while {r['name']}’s phone "
+                             f"showed {d:.1f} km from the lab. Check the rider’s location sharing.", b["id"], r["id"]))
     if body.get("temp_c") not in (None, "") and b["type"] == "home":
         log_temp(b, "lab", body.get("temp_c"), "lab")
     mismatch = tubes != b["tubes"]
@@ -103,7 +127,7 @@ async def lab_receive(req: Request, ul=Depends(lab_of)):
     upd(b["id"], status="DELIVERED", lab_tubes=tubes, delivered_at=t)
     unit = "tubes" if b["type"] == "home" else "boxes"
     event(b["id"], "lab", f"Received at {lab['name']} with OTP; count {'MISMATCH' if mismatch else 'matched'} "
-                          f"(rider {b['tubes']}, lab {tubes} {unit}); {'on time' if on_time else 'after deadline'}")
+                          f"(rider {b['tubes']}, lab {tubes} {unit}); {'on time' if on_time else 'after deadline'}{far}")
     if mismatch:
         x("INSERT INTO alerts(ts,kind,text,booking_id,rider_id) VALUES(?,?,?,?,?)",
           (t, "mismatch", f"Count mismatch on {box} ({b['code']}): rider {b['tubes']}, lab {tubes}", b["id"],
@@ -128,10 +152,10 @@ async def lab_report(bid: int, file: UploadFile | None = File(None), sample: str
             raise HTTPException(400, "Upload a PDF or an image")
         name = f"report_{bid}_{secrets.token_hex(8)}{ext}"
         (C.UPLOADS / name).write_bytes(data)
-    elif sample == "1":
+    elif sample == "1" and C.DEMO_MODE:      # the made-up sample report exists only in the demo
         name = "sample"
     else:
-        raise HTTPException(400, "Choose a file or use the sample report")
+        raise HTTPException(400, "Choose the signed report file (PDF or image)")
     upd(bid, status="REPORT_READY", report=name, report_at=now(), report_token=b["report_token"] or token())
     event(bid, "lab", "Report uploaded; patient notified")
     notify_patient(get_b(bid), "report")
@@ -167,12 +191,12 @@ async def lab_reject(bid: int, req: Request, ul=Depends(lab_of)):
 async def lab_pickup(req: Request, ul=Depends(lab_of)):
     u, lab = ul
     body = await req.json()
-    c = q("SELECT * FROM clinics WHERE id=? AND active=1", (body.get("clinic_id"),), one=True)
-    if not c:
+    c = q("SELECT * FROM clinics WHERE id=? AND active=1", (num(body.get("clinic_id")),), one=True)
+    if not c or not lab_serves(lab, c):
         raise HTTPException(400, "Choose a pickup point")
-    boxes = max(1, min(40, int(body.get("boxes") or 1)))
+    boxes = num(body.get("boxes"), 1, 1, 40)
     vehicle = "Van" if body.get("vehicle") == "Van" else "Bike"
-    deadline = max(30, min(600, int(body.get("deadline_min") or 120)))
+    deadline = num(body.get("deadline_min"), 120, 30, 600)
     z = q("SELECT id FROM zones WHERE q=? AND r=?", geo.point_to_hex(c["lat"], c["lng"]), one=True)
     rec = dict(code=next_code(), type="transport", vehicle=vehicle, patient_name=f"{c['name']} ({boxes} boxes)",
                lab_id=lab["id"], tests="[]", amount=0, addr=f"{c['name']}, {c['sector']}", sector=c["sector"],

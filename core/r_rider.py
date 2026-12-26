@@ -9,11 +9,11 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from . import config as C
 from . import geo
 from .auth import auth, digits, need
-from .common import (ACTIVE, day_start, event, flags, get_b, log_temp, notify, notify_patient, notify_role, rupee,
-                     set_flags,
-                     today_ist, upd)
+from .common import (ACTIVE, day_start, event, flags, get_b, log_temp, notify, notify_patient, notify_role, num,
+                     rupee, set_flags, today_ist, upd)
 from .db import now, q, setting, x
 from .dispatch import accept_offer, active_jobs, dispatch, finish_job, neighbour_territories
+from .finance import CASH_HELD, rider_credit
 from .r_meds import med_progress
 from .views import booking_view
 
@@ -34,11 +34,13 @@ def _earnings(r):
               "delivered_at>=?", (r["id"], t0), one=True)
     unpaid = q("SELECT COUNT(*) AS jobs, COALESCE(SUM(rider_pay),0) AS pay, COALESCE(SUM(rider_km),0) AS km FROM "
                "bookings WHERE rider_id=? AND delivered_at IS NOT NULL AND payout_id IS NULL", (r["id"],), one=True)
-    cash = q("SELECT COALESCE(SUM(cash_amount),0) AS c FROM bookings WHERE rider_id=? AND cash_amount>0 AND "
-             "cash_settled=0", (r["id"],), one=True)["c"]
+    cash = q(f"SELECT COALESCE(SUM(cash_amount),0) AS c FROM bookings WHERE {CASH_HELD}", (r["id"],), one=True)["c"]
+    # visits he did and then handed to another rider for the lab drop are paid too
+    cr_today, cr_unpaid = rider_credit(r["id"], since=t0, unpaid=False), rider_credit(r["id"])
     return {"km": round(r["km_today"], 1), "rate": r["rate"], "per_job": r["per_job"], "pay_type": r["pay_type"],
-            "jobs": today["jobs"], "today": round(today["pay"]), "unpaid": round(unpaid["pay"]),
-            "unpaid_jobs": unpaid["jobs"], "cash_in_hand": round(cash)}
+            "jobs": today["jobs"], "today": round(today["pay"] + cr_today["pay"]),
+            "unpaid": round(unpaid["pay"] + cr_unpaid["pay"]), "unpaid_jobs": unpaid["jobs"],
+            "handed_over": cr_unpaid["n"], "cash_in_hand": round(cash)}
 
 
 @router.get("/api/rider/home")
@@ -61,9 +63,11 @@ def rider_home(r=Depends(rider_of)):
     payouts = q("SELECT * FROM payouts WHERE rider_id=? ORDER BY created DESC LIMIT 6", (r["id"],))
     unread = q("SELECT COUNT(*) AS n FROM notifications n JOIN users u ON u.id=n.user_id WHERE u.rider_id=? AND "
                "n.read=0", (r["id"],), one=True)["n"]
+    handed = q("SELECT c.km, c.amount, c.note, c.ts, b.code FROM rider_credits c JOIN bookings b ON b.id=c.booking_id "
+               "WHERE c.rider_id=? AND c.ts>=? ORDER BY c.ts DESC LIMIT 15", (r["id"], day_start()))
     return {"rider": r, "territory": terr, "offers": ov, "jobs": [booking_view(j, "rider", light=True) for j in jobs],
-            "done": [booking_view(j, "rider", light=True) for j in done], "earnings": _earnings(r), "payouts": payouts,
-            "unread": unread, "demo": C.DEMO_MODE}
+            "done": [booking_view(j, "rider", light=True) for j in done], "handed": handed,
+            "earnings": _earnings(r), "payouts": payouts, "unread": unread, "demo": C.DEMO_MODE}
 
 
 @router.post("/api/rider/duty")
@@ -148,12 +152,22 @@ def rider_sos(r=Depends(rider_of)):
     return {"ok": True}
 
 
-def _near(r, lat, lng):
+def _near(r, lat, lng, b=None, body=None, where="arrived"):
+    """The step unlocks near the place. A wrong map pin or weak GPS must not strand the rider at the door: when the
+    rider confirms he is there (`override`), the step goes ahead, the distance is written in the job log and Admin gets
+    an alert. The codes at the door, the lab and the customer still decide every real handover.
+    Returns the words for the job log."""
     d = geo.hav(r["lat"], r["lng"], lat, lng) * 1000
     g = setting("geofence_m")
-    if d > g:
-        raise HTTPException(400, f"You are {d:.0f} m away. This works within {g:.0f} m of the location.")
-    return d
+    if d <= g:
+        return f"geo-check passed, {d:.0f} m"
+    far = f"{d:.0f} m" if d < 1000 else f"{d / 1000:.1f} km"
+    if b and body and body.get("override"):
+        x("INSERT INTO alerts(ts,kind,text,rider_id,booking_id) VALUES(?,?,?,?,?)",
+          (now(), "geo", f"{b['code']}: {r['name']} marked ‘{where}’ while the phone showed {far} from the place. "
+                         f"Check the map pin or the rider’s location.", r["id"], b["id"]))
+        return f"marked by the rider; the phone showed {far} from the place"
+    raise HTTPException(400, f"You are {far} away. This works within {g:.0f} m of the location.")
 
 
 @router.post("/api/jobs/{bid}/action")
@@ -176,22 +190,35 @@ async def job_action(bid: int, req: Request, r=Depends(rider_of)):
             x("UPDATE riders SET status='available' WHERE id=?", (r["id"],))
         dispatch({"id": bid})
         return {"ok": True, "released": True}
-    if a in ("call_main", "call_alt"):
+    if a == "office_call":
+        # the rider cannot reach the patient himself (no call line, or nobody answers): the office calls and confirms
         if not home or st not in ("ASSIGNED", "CONFIRMING", "UNREACHABLE"):
             raise HTTPException(400, "Confirmation is not needed now")
+        f["office_call"] = True
+        set_flags(bid, f)
+        upd(bid, status="UNREACHABLE")
+        event(bid, "rider", f"{r['name']} asked the office to call the patient and confirm the visit")
+        notify_role("admin", "Call the patient", f"{b['code']}: {r['name']} asks the office to call "
+                                                 f"{b['patient_name']} and confirm the visit", "#/admin", email=True)
+    elif a in ("call_main", "call_alt"):
+        if not home or st not in ("ASSIGNED", "CONFIRMING", "UNREACHABLE"):
+            raise HTTPException(400, "Confirmation is not needed now")
+        if a == "call_alt" and not b["contact_alt"]:
+            raise HTTPException(400, "This patient gave no alternate number")
         which = "main" if a == "call_main" else "alternate"
+        call = "Masked call" if C.integrations()["calls"] or C.DEMO_MODE else "Call"
         if body.get("result") == "confirmed":
             upd(bid, status="CONFIRMED")
-            event(bid, "rider", f"Masked call to {which} number: patient confirmed availability and address")
+            event(bid, "rider", f"{call} to {which} number: patient confirmed availability and address")
         else:
             f[a] = "no_answer"
             set_flags(bid, f)
             if a == "call_alt" or not b["contact_alt"]:
                 upd(bid, status="UNREACHABLE")
-                event(bid, "rider", f"Masked call to {which} number: no answer — booking kept pending for Admin")
+                event(bid, "rider", f"{call} to {which} number: no answer — booking kept pending for Admin")
             else:
                 upd(bid, status="CONFIRMING")
-                event(bid, "rider", f"Masked call to {which} number: no answer")
+                event(bid, "rider", f"{call} to {which} number: no answer")
     elif a == "start_trip":
         if home and st != "CONFIRMED":
             raise HTTPException(400, "Confirm the patient’s availability before starting")
@@ -205,9 +232,9 @@ async def job_action(bid: int, req: Request, r=Depends(rider_of)):
     elif a == "arrive":
         if st != "EN_ROUTE":
             raise HTTPException(400, "Start the trip first")
-        d = _near(r, b["lat"], b["lng"])
+        how = _near(r, b["lat"], b["lng"], b, body, "arrived at the address" if home else "arrived at pickup")
         upd(bid, status="ARRIVED")
-        event(bid, "rider", f"Arrived at {'address' if home else 'pickup'} (geo-check passed, {d:.0f} m)")
+        event(bid, "rider", f"Arrived at {'address' if home else 'pickup'} ({how})")
         if home:
             notify_patient(get_b(bid), "arrived")
     elif a == "verify":
@@ -225,7 +252,7 @@ async def job_action(bid: int, req: Request, r=Depends(rider_of)):
         if home and not f.get("verified"):
             raise HTTPException(400, "Verify the patient’s code first")
         box = str(body.get("box_id", "")).strip().upper()
-        count = int(body.get("tubes") or 0)
+        count = num(body.get("tubes"))
         if not box.startswith("BX-") or len(box) < 6:
             raise HTTPException(400, "Scan the box QR or type its ID, like BX-2210")
         if q("SELECT id FROM bookings WHERE box_id=? AND id!=? AND status NOT IN ('REPORT_READY','DELIVERED',"
@@ -237,7 +264,7 @@ async def job_action(bid: int, req: Request, r=Depends(rider_of)):
         if b["pay_method"] == "cash" and home:
             if not body.get("cash_collected"):
                 raise HTTPException(400, f"Collect ₹{b['amount']:,} cash and tick the box")
-            kw.update(pay_status="cash_collected", cash_amount=b["amount"], cash_settled=0)
+            kw.update(pay_status="cash_collected", cash_amount=b["amount"], cash_settled=0, cash_rider_id=r["id"])
             extra = f"; ₹{b['amount']:,} cash collected"
         if body.get("temp_c") not in (None, ""):
             try:
@@ -271,7 +298,7 @@ async def job_action(bid: int, req: Request, r=Depends(rider_of)):
             raise HTTPException(400, "The shop confirms the pickup: tell them the order OTP shown here.")
         if st != "ARRIVED":
             raise HTTPException(400, "Mark arrival at the pickup first")
-        count = int(body.get("packages") or 0)
+        count = num(body.get("packages"))
         if count < 1:
             raise HTTPException(400, "Enter the number of packages picked up")
         if b["cold_chain"] and not body.get("cold_ok"):
@@ -286,9 +313,9 @@ async def job_action(bid: int, req: Request, r=Depends(rider_of)):
     elif dl and a == "arrive_drop":
         if st != "OUT_FOR_DELIVERY":
             raise HTTPException(400, "Pick up the order first")
-        d = _near(r, b["drop_lat"], b["drop_lng"])
+        how = _near(r, b["drop_lat"], b["drop_lng"], b, body, "arrived at the delivery address")
         upd(bid, status="AT_DROP")
-        event(bid, "rider", f"Arrived at {b['drop_name']} (geo-check passed, {d:.0f} m)")
+        event(bid, "rider", f"Arrived at {b['drop_name']} ({how})")
     elif dl and a == "deliver":
         patient_order = b.get("subtype") == "patient"
         if st != "AT_DROP" and not (patient_order and st == "OUT_FOR_DELIVERY"):
@@ -309,7 +336,7 @@ async def job_action(bid: int, req: Request, r=Depends(rider_of)):
         if b["cod_amount"]:
             if not body.get("cod_collected"):
                 raise HTTPException(400, f"Collect ₹{b['cod_amount']:,} and tick the box")
-            kw.update(cod_status="collected", cash_amount=b["cod_amount"], cash_settled=0)
+            kw.update(cod_status="collected", cash_amount=b["cod_amount"], cash_settled=0, cash_rider_id=r["id"])
             extra = f"; ₹{b['cod_amount']:,} COD collected"
         upd(bid, status="DELIVERED", pod_name=name, delivered_at=now(), **kw)
         event(bid, "rider", f"Delivered to {name}{'' if b.get('subtype') == 'patient' else ' with OTP'}{extra}"
@@ -333,17 +360,20 @@ async def job_action(bid: int, req: Request, r=Depends(rider_of)):
         if st != "FAILED":
             raise HTTPException(400, "This step is not available now")
         upd(bid, status="RETURNING")
-        event(bid, "rider", "Returning the order to the warehouse")
+        event(bid, "rider", f"Returning the order to {b['pickup_name'] or 'the warehouse'}")
     elif dl and a == "returned":
         if st != "RETURNING":
             raise HTTPException(400, "Start the return first")
-        d = _near(r, b["lat"], b["lng"])
+        how = _near(r, b["lat"], b["lng"], b, body, "returned")
         upd(bid, status="RETURNED", delivered_at=now())
-        event(bid, "rider", f"Order returned to the warehouse (geo-check passed, {d:.0f} m)")
+        event(bid, "rider", f"Order returned to {b['pickup_name'] or 'the warehouse'} ({how})")
         med_progress(get_b(bid), "returned")
         finish_job(get_b(bid), r["id"])
-        notify_role("distributor", "Order returned", f"{b['code']} is back at the warehouse", "#/dist/orders",
-                    dist_id=b["dist_id"], email=True)
+        notify_role("distributor", "Order returned",
+                    f"{b['code']} is back with you" + ("" if how.startswith("geo") else
+                                                      ". The rider’s phone was not at your address: please check that "
+                                                      "you have the parcel and tell us if you do not."),
+                    "#/dist/orders", dist_id=b["dist_id"], email=True)
     else:
         raise HTTPException(400, "Unknown action")
     return booking_view(get_b(bid), "rider")
