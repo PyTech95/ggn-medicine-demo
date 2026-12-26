@@ -1,0 +1,3 @@
+const C='sv-1',F=['phone.html','app.css','site.css','core.js','store.js','phone.js','icon.svg','app.webmanifest','anek.woff2','anek-dv.woff2','anek-tamil.woff2','anek-gujarati.woff2','anek-kannada.woff2','anek-malayalam.woff2'];
+addEventListener('install',e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(F)));skipWaiting()});addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C).map(x=>caches.delete(x)))).then(()=>clients.claim())));
+addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.method==='GET'&&F.some(f=>u.pathname.endsWith('/'+f)))e.respondWith(fetch(e.request).then(r=>{const k=r.clone();caches.open(C).then(c=>c.put(e.request,k));return r}).catch(()=>caches.match(e.request,{ignoreSearch:true})))});
