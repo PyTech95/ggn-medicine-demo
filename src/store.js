@@ -1,0 +1,12 @@
+/* Demo data. Everything stays in this browser; nothing is sent anywhere. */
+const KEY='wadhwani-demo-1',X=CORE,{esc,day,num}=X,BASEDATA=window.WA;let MEM=null;
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];const clone=o=>JSON.parse(JSON.stringify(o));
+const iso=d=>new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10),ago=n=>iso(new Date(Date.now()-n*864e5)),uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,5);
+const SEED=()=>({role:'',changed:0,draft:null,figs:clone(BASEDATA.FIGS),pages:clone(BASEDATA.PAGES),news:clone(BASEDATA.NEWS),inbox:[{id:'i1',at:ago(0),kind:'Government department',who:'Example officer',mail:'officer@example.org',msg:'Could the reading tool work in our district’s primary schools next year? (example)',sol:'oral-reading-fluency',st:'New'},{id:'i2',at:ago(1),kind:'Media',who:'Example reporter',mail:'reporter@example.org',msg:'May I quote the number of students from your website? (example)',sol:'',st:'New'}],subs:[{e:'reader@example.org',at:ago(3)}],log:[],done:{},users:[{n:'Example one',r:'Administrator'},{n:'Example two',r:'Editor'},{n:'Example three',r:'Hindi translator'}]});
+function db(){if(MEM)return MEM;try{MEM=Object.assign(SEED(),JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){MEM=SEED()}return MEM}
+function sync(){const d=db();CORE.set(Object.assign({},BASEDATA,{FIGS:d.figs,PAGES:d.pages,NEWS:d.news,today:iso(new Date())}))}
+function save(what){const d=db();if(what){d.changed=1;d.log.unshift({at:new Date().toISOString(),who:d.role||'Website visitor',what});d.log=d.log.slice(0,80)}sync();try{localStorage.setItem(KEY,JSON.stringify(d));return true}catch(e){return false}}
+sync();
+const need=(s,m)=>{const x=typeof s==='string'?$(s):s;const ok=x.type==='email'?/^\S+@\S+\.\S+$/.test(x.value.trim()):x.value.trim();$('#'+x.id+'e')?.remove();x.removeAttribute('aria-invalid');if(ok)return true;x.setAttribute('aria-invalid','true');x.insertAdjacentHTML('afterend',`<p class="err" id="${x.id}e">${m}</p>`);x.setAttribute('aria-describedby',x.id+'e');x.focus();return false};
+const csv=(n,rows)=>{const q=v=>{v=String(v??'');if(/^[=+\-@\t]/.test(v))v="'"+v;return'"'+v.replace(/"/g,'""')+'"'};const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+rows.map(r=>r.map(q).join(',')).join('\r\n')],{type:'text/csv'}));a.download=n;a.click()};
+const figCsv=()=>csv('wadhwani-ai-figures.csv',[['Figure','What it counts','As on','Source'],...db().figs.map(f=>[f.v+(f.p?' or more':''),f.n[0],f.d,f.src])]);
