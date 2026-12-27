@@ -68,6 +68,7 @@ def process(doc_id, title: str, data: bytes, count: int) -> None:
 
 
 def run_forever() -> None:
+    embed.vectors(["hola"], "query")  # load the model now, so the first visitor does not wait for it
     while True:
         try:
             db.rows("DELETE FROM workspaces WHERE created < now() - make_interval(hours => %s)", (config.WORKSPACE_HOURS,))
