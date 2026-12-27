@@ -15,7 +15,7 @@ from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, Up
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from psycopg.types.json import Jsonb
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 
 from . import answer, config, db, ingest, pdf, search
 
@@ -124,7 +124,7 @@ def upload(who: Who, file: Annotated[UploadFile, File()], private: bool = False)
     count = db.row("SELECT count(*) AS n FROM documents WHERE workspace = %s", (who.workspace,))["n"]
     if count >= config.MAX_DOCS_PER_WORKSPACE:
         raise HTTPException(409, "too_many_documents")
-    name = (file.filename or "documento.pdf").replace("\\", "/").rsplit("/", 1)[-1][:120]
+    name = printable(file.filename or "documento.pdf").replace("\\", "/").rsplit("/", 1)[-1][:120]
     title = name.removesuffix(".pdf").removesuffix(".PDF").replace("_", " ").strip() or "Documento"
     try:
         return {"id": ingest.add(who.workspace, title, name, [who.role] if private else config.ROLES, data)}
@@ -162,8 +162,12 @@ def _page(doc: UUID, number: int) -> bytes:
 
 # ---------- questions ----------
 
+def printable(text: str) -> str:
+    return "".join(c for c in text if c.isprintable()).strip()  # PostgreSQL refuses NUL characters
+
+
 class Ask(BaseModel):
-    question: str = Field(min_length=3, max_length=500)
+    question: Annotated[str, AfterValidator(printable)] = Field(min_length=3, max_length=500)
     document: UUID | None = None
 
 
@@ -200,10 +204,10 @@ def respond(question: str, workspace: str, role: str, document: UUID | None = No
 
 @app.post("/api/ask", dependencies=[limit("ask", 60)])
 def ask(who: Who, body: Ask):
-    out = respond(body.question.strip(), who.workspace, who.role, body.document)
+    out = respond(body.question, who.workspace, who.role, body.document)
     saved = db.row("""INSERT INTO answers (workspace, role, question, mode, found, body, trace)
                       VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id""",
-                   (who.workspace, who.role, body.question.strip(), out["body"]["mode"], out["body"]["found"],
+                   (who.workspace, who.role, body.question, out["body"]["mode"], out["body"]["found"],
                     Jsonb(out["body"]), Jsonb(out["trace"])))
     return {"id": saved["id"], **out}
 
