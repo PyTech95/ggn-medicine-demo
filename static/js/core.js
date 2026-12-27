@@ -26,6 +26,7 @@ const S = {
   token: STORE.getItem('ggn_token'),
   user: JSON.parse(STORE.getItem('ggn_user') || 'null'),
   cfg: null, timers: [], maps: {}, layers: {}, fitted: {}, keys: {}, W: null, qr: null, gpsWatch: null,
+  nav: 0, scr: 0,   // which screen is open, and which screen the code running now is drawing (see pageRun)
 };
 const HOME = { patient: '#/p', rider: '#/r', lab: '#/lab', admin: '#/admin', distributor: '#/dist', clinic: '#/clinic' };
 const BRAND = () => (S.cfg && S.cfg.brand) || { name: 'Swansetu', city: 'Gurugram' };
@@ -41,16 +42,27 @@ function logout() {
   if (location.hash === '#/' || !location.hash) route(); else location.hash = '#/';
 }
 
+/* A screen the person has left must not draw. Every navigation has a number (S.nav). While a screen is being drawn,
+   or refreshed by its timer, S.scr holds that number, and a GET started then belongs to that screen. If the person
+   has moved on before the answer arrives, api() never hands it over: the code waiting for it stops there, so on a
+   slow connection the old tab cannot draw itself over the new one. Calls started by a tap (save, open, send) and
+   the calls that keep a phone call alive are not tied to a screen and are never dropped. */
+function pageRun(fn, scr = S.nav) { const was = S.scr; S.scr = scr; try { return fn(); } finally { S.scr = was; } }
+
 async function api(method, path, body, form) {
+  const scr = method === 'GET' ? S.scr : 0;
+  const left = () => scr && scr !== S.nav;
   const opt = { method, headers: {} };
   if (S.token) opt.headers.Authorization = 'Bearer ' + S.token;
   if (form) opt.body = form;
   else if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
   let r;
-  try { r = await fetch(path, opt); } catch (e) { throw new Error('No internet connection. Please check and try again.'); }
+  try { r = await fetch(path, opt); }
+  catch (e) { if (left()) return new Promise(() => {}); throw new Error('No internet connection. Please check and try again.'); }
   let data = null;
   try { data = await r.json(); } catch (e) { /* not json */ }
   if (r.status === 401 && S.token) { toast('Please log in again', 'err'); logout(); }
+  if (left()) return new Promise(() => {});
   if (r.status === 402 && data && data.code === 'plan_ended' && !/\/plan$/.test(location.hash)) { location.hash = S.user && S.user.role === 'distributor' ? '#/dist/plan' : S.user && S.user.role === 'lab' ? '#/lab/plan' : '#/clinic/plan'; }
   if (!r.ok) { const e = new Error((data && data.error) || ('Something went wrong (' + r.status + ')')); e.status = r.status; throw e; }
   return data;
@@ -78,7 +90,11 @@ function closeModal() {
   const m = $('#modal'); m.classList.remove('on'); m.innerHTML = '';
 }
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#modal').classList.contains('on')) closeModal(); });
-function every(ms, fn) { fn(); S.timers.push(setInterval(() => { if (!document.hidden) fn(); }, ms)); }
+function every(ms, fn) {
+  const scr = S.scr || S.nav;   // the screen that set this timer
+  pageRun(fn, scr);
+  S.timers.push(setInterval(() => { if (!document.hidden) pageRun(fn, scr); }, ms));
+}
 // Redraw a card but keep what the person has already typed in it (box number, count, OTP, ticks). A card can be
 // redrawn while its form is half filled, for example right after its photo is saved.
 function keepInputs(el, html) {
@@ -307,22 +323,27 @@ const routes = [  // functions are looked up when the route runs, so every modul
   [/^#\/r$/, () => riderHome(), 'rider'], [/^#\/r\/earnings$/, () => riderEarnings(), 'rider'], [/^#\/r\/j\/(\d+)$/, id => riderJob(id), 'rider'], [/^#\/r\/help$/, () => riderHelp(), 'rider'],
   [/^#\/lab(?:\/(\w+))?$/, t => labPage(t), 'lab'], [/^#\/admin(?:\/(\w+))?$/, t => adminPage(t), 'admin'], [/^#\/dist(?:\/(\w+))?$/, t => distPage(t), 'distributor'],
 ];
-async function route() {
+function route() { return pageRun(routeNow, 0); }   // the move itself belongs to no screen, whoever asked for it
+async function routeNow() {
+  const me = ++S.nav;   // a newer move makes this one stale; it then stops at its next step
   clearPage();
   const h = location.hash || '#/';
   if (!S.cfg) S.cfg = await api('GET', '/api/config').catch(() => null);
+  if (me !== S.nav) return;
   if (S.cfg) document.title = `${S.cfg.brand.name} · ${S.cfg.brand.city}`;
   if (typeof STAFF_DOOR !== 'undefined' && STAFF_DOOR && await staffDoor(h) !== false) return;   // swansetu.com/admin
+  if (me !== S.nav) return;
   for (const [re, fn, role] of routes) {
     const m = h.match(re);
     if (!m) continue;
     if (APP_ROLE && S.user && S.user.role !== APP_ROLE) { logout(); return; }
     if (APP && S.user && !S.locOk && !await ensureLocation()) return;
+    if (me !== S.nav) return;
     if (role === 'admin' && !S.user && !(S.cfg && S.cfg.demo)) { location.href = '/admin'; return; }   // staff log in at /admin
     if (role && (!S.user || S.user.role !== role)) { location.hash = S.user ? HOME[S.user.role] : '#/'; return; }
     window.scrollTo(0, 0);
     if (S.user && S.user.role === 'rider' && S.gpsWanted) startGps();
-    return fn(...m.slice(1));
+    return pageRun(() => fn(...m.slice(1)), me);
   }
   location.hash = '#/';
 }

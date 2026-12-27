@@ -1,4 +1,4 @@
-"""Runs the deep browser scenarios. python3 tests/e2e/run.py [dist lab home meds clinic admin prod ...]"""
+"""Runs the deep browser scenarios. python3 tests/e2e/run.py [dist home meds handover admin prod slow]; no names = all."""
 import importlib
 import os
 import sys
@@ -9,7 +9,7 @@ from playwright.sync_api import sync_playwright
 
 from lib import PROBLEMS, Server, launch, problem, report, step
 
-ALL = ["dist", "home", "clinic", "meds", "handover", "admin"]
+ALL = ["dist", "home", "meds", "handover", "admin", "prod", "slow"]
 
 if __name__ == "__main__":
     names = [a for a in sys.argv[1:] if not a.startswith("-")] or ALL

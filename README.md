@@ -143,7 +143,7 @@ The same flows in a real browser, several people at once (needs `pip install pla
 ```bash
 python3 tests/e2e/sweep.py                 # opens every screen of every login and clicks every button once
 python3 tests/e2e/sweep.py --nasty         # the same with apostrophes, quotes and & in every name
-python3 tests/e2e/run.py dist home meds handover admin prod   # deep scenarios; prod is the live service (DEMO_MODE=0)
+python3 tests/e2e/run.py dist home meds handover admin prod slow   # deep scenarios; prod is the live service (DEMO_MODE=0), slow is a slow connection with quick taps
 ```
 
 ## Configuration

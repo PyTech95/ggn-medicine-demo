@@ -150,9 +150,11 @@ function labStatement(d) {
   <tr><td colspan="5"><b>Total tests billed</b></td><td class="right"><b>${rupee(s.gross)}</b></td></tr></tbody></table></div></div>
   <p class="tiny muted">Patients pay ${esc(BRAND().name)}; the platform keeps its commission, pickup fees, home-collection fees and bears coupon discounts. Rejected samples are not billed.</p>`;
 }
-async function labMonth(m) { const d = await act(() => api('GET', '/api/lab/home?month=' + m)); if (d) { S.lab = d; $('#lab').innerHTML = labStatement(d); } }
+// Another month on the Settlement tab: the answer belongs to this screen, so it is dropped if the person has left it.
+async function labMonth(m) { const d = await pageRun(() => act(() => api('GET', '/api/lab/home?month=' + m))); if (d) { S.lab = d; $('#lab').innerHTML = labStatement(d); } }
 async function drawLabels() {
   const ids = await api('GET', '/api/labels?n=12').catch(() => []);
-  $('#lbls').innerHTML = ids.map(i => `<div class="lbl"><div class="q" id="q-${i}"></div><b>${i}</b><div class="tiny muted">${esc(BRAND().name)} sample box</div></div>`).join('');
+  const el = $('#lbls'); if (!el) return;
+  el.innerHTML = ids.map(i => `<div class="lbl"><div class="q" id="q-${i}"></div><b>${i}</b><div class="tiny muted">${esc(BRAND().name)} sample box</div></div>`).join('');
   ids.forEach(i => { try { new QRCode(document.getElementById('q-' + i), { text: i, width: 110, height: 110 }); } catch (e) { /* ignore */ } });
 }

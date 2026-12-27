@@ -145,7 +145,7 @@ async function adminCancel(id) {
 }
 async function summary() {
   const s = await act(() => api('GET', '/api/admin/summary'));
-  if (!s) return;
+  if (!s || !$('#asum')) return;
   $('#asum').innerHTML = `<div class="card mb"><div class="row"><b>Daily summary · ${esc(s.generated)}</b><button class="btn sm plain" onclick="speak()">▶ Listen</button></div><p class="small mt" id="sumtxt">${esc(s.text)}</p>
     <div class="tiny muted">Written only from recorded facts. It can also go out every evening as an SMS or WhatsApp message to the owners.</div></div>`;
 }
