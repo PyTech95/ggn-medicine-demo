@@ -55,7 +55,7 @@ const tick=()=>{const c=sync();if(c&&!typing())draw();else strip()};
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
  if(d.go==='ask0')return go('ask',{sv:v.sv,use:v.use,tx:v.tx});if(d.go==='who0')return go('who',{sv:v.sv,use:v.use,tx:v.tx});if(d.go)return go(d.go,{i:d.i,sv:d.sv});
  if(d.pick)return go('time',{...v,t:d.pick});if(d.slot){v.slot=d.slot;const y=scrollY;draw();scrollTo(0,y);$(`[data-slot="${d.slot}"]`).focus();return}
- if('send'in d){if(!v.slot)return er('Choose a time first.');const n=LS.get('n',2400)+1;LS.set('n',n);const id='R'+n,day=v.slot.slice(0,10),p=v.slot.slice(10),x={sv:v.sv,use:v.use,pl:'ho',cu:'Hosakere health centre',who:'U',txt:v.tx,day,part:p};put('job/'+id,v.sv==='visit'?{...x,asr:v.t,st:'asked'}:{...x,eng:v.t,st:'booked'});say(T('Request sent'));return go('one',{i:id})}
+ if('send'in d){if(!v.slot)return er('Choose a time first.');const n=LS.get('n',2400)+1;LS.set('n',n);const id='R'+n,day=v.slot.slice(0,10),p=v.slot.slice(10),x={sv:v.sv,use:v.use,pl:'ho',cu:'Hosakere health centre',who:'U',txt:v.tx,day,part:p};put('job/'+id,v.sv==='visit'?{...x,asr:v.t,st:'asked'}:{...x,eng:v.t,st:'booked'});put('contact/'+id,{ph:'98xxxx1001'});say(T('Request sent'));return go('one',{i:id})}
  if(d.st){put('job/'+v.i,{st:d.st,go:0});return go('one',{i:v.i})}if('drive'in d){put('job/'+v.i,{go:1});return draw()}
  if('site'in d){const j=J();return go('site',{i:v.i,l:USE[j.use].l.map(([n,c,w,h])=>({n,n_:c,w,h})),d:1,roof:'tile',shade:'none'})}
  if('add'in d){v.l.push({n:'',n_:1,w:50,h:4,own:1});draw();$$('[data-k=n]').pop().focus();return}if(d.del){v.l.splice(+d.del,1);return draw()}
