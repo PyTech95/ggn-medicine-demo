@@ -89,7 +89,7 @@ function openPage(d, number, boxes = []) {
     el("button", { type: "button", className: "close", "aria-label": t.close, onclick: () => box.classList.remove("open") }, "×")), page);
   box.classList.add("open");
   if (boxes.length) page.querySelector("img").addEventListener("load", () => {
-    box.scrollTo({ top: Math.max(0, boxes[0][1] * page.offsetHeight - box.clientHeight / 3) });
+    box.scrollTo({ top: Math.max(0, Math.min(...boxes.map(b => b[1])) * page.offsetHeight - box.clientHeight / 3) });
   });
 }
 $("viewer").append(el("p", { className: "empty" }, t.viewEmpty));
@@ -138,7 +138,7 @@ function showSource(s, button) {
 function answerView({ id, body, trace }) {
   const out = [];
   const buttons = body.sources.map(s => {
-    const button = el("button", { type: "button", className: "src", "aria-pressed": "false", title: s.quote }, `${s.n}. ${s.title}, ${t.page} ${s.page}`);
+    const button = el("button", { type: "button", className: "src", "aria-pressed": "false", title: s.quotes.join("\n") }, `${s.n}. ${s.title}, ${t.page} ${s.page}`);
     button.addEventListener("click", () => showSource(s, button));
     return button;
   });
@@ -147,7 +147,7 @@ function answerView({ id, body, trace }) {
   } else {
     if (body.mode === "excerpt") out.push(el("p", { className: "note" }, t.excerpt));
     out.push(el("div", { className: "a" }, body.parts.flatMap(part => [part.text,
-      ...part.sources.map(n => el("button", { type: "button", className: "cite", title: body.sources[n - 1].quote, "aria-label": `${body.sources[n - 1].title}, ${t.page} ${body.sources[n - 1].page}`, onclick: () => buttons[n - 1].click() }, String(n)))])));
+      ...part.sources.map(n => el("button", { type: "button", className: "cite", title: body.sources[n - 1].quotes.join("\n"), "aria-label": `${body.sources[n - 1].title}, ${t.page} ${body.sources[n - 1].page}`, onclick: () => buttons[n - 1].click() }, String(n)))])));
     out.push(el("div", { className: "srcs" }, buttons));
   }
   const votes = [[1, t.good], [-1, t.bad]].map(([value, label]) => el("button", { type: "button", className: "quiet", "aria-pressed": "false", onclick: async event => {

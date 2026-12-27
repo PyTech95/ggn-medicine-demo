@@ -182,13 +182,17 @@ def respond(question: str, workspace: str, role: str, document: UUID | None = No
         marks = []
         for cite in part.pop("cites"):
             p = found["passages"][cite["passage"]]
-            key = (p["document"], p["page"], cite["first"], cite["last"], cite["passage"])
+            key = (p["document"], p["page"])  # one source per page, with every cited line marked
             if key not in order:
                 order[key] = len(sources) + 1
-                lines = p["lines"][cite["first"]:cite["last"] + 1]
                 sources.append({"n": order[key], "document": p["document"], "title": p["title"], "page": p["page"],
-                                "section": p["section"], "quote": " ".join(l["t"] for l in lines),
-                                "boxes": [l["b"] for l in lines if any(l["b"])]})
+                                "quotes": [], "boxes": []})
+            source = sources[order[key] - 1]
+            lines = p["lines"][cite["first"]:cite["last"] + 1]
+            quote = " ".join(l["t"] for l in lines)
+            if quote not in source["quotes"]:
+                source["quotes"].append(quote)
+            source["boxes"] += [l["b"] for l in lines if any(l["b"]) and l["b"] not in source["boxes"]]
             if order[key] not in marks:
                 marks.append(order[key])
         part["sources"] = marks

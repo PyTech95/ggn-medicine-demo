@@ -44,11 +44,15 @@ def find(question: str, workspace: str, role: str, document: str | None = None, 
     best = sorted(score, key=score.get, reverse=True)[:limit - 3]
     # The last places go to the closest by meaning alone: a manual in another language shares no words.
     best += [c for c in by_meaning if c not in best][:limit - len(best)]
+    # The sections before and after the two best often finish what they start: a procedure split in steps.
+    around = db.rows("""SELECT n.id FROM chunks c JOIN chunks n ON n.document = c.document AND n.id IN (c.id - 1, c.id + 1)
+                        WHERE c.id = ANY (%s) ORDER BY n.id""", (best[:2],))
+    best += [r["id"] for r in around if r["id"] not in best]
     found = {r["id"]: r for r in db.rows(
         """SELECT c.id, c.document, c.page, c.section, c.text, c.lines, d.title
            FROM chunks c JOIN documents d ON d.id = c.document WHERE c.id = ANY (%s)""", (best,))}
     asked = sum(math.log(1 + total / (1 + len(h["ids"]))) for h in hits)
-    passages = [{**found[c], "document": str(found[c]["document"]), "score": round(score[c], 4),
+    passages = [{**found[c], "document": str(found[c]["document"]), "score": round(score.get(c, 0), 4),
                  "similarity": round(similarity[c], 3) if c in similarity else None,
                  "by_meaning": by_meaning.get(c), "by_words": by_words.get(c),
                  "coverage": round(weight.get(c, 0) / asked, 2) if asked else 0} for c in best if c in found]
