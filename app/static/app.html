@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Asistente de documentos</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <span class="brand" data-t="name">Asistente de documentos</span>
+  <nav>
+    <a href="#ask" data-t="ask"></a><a href="#test" data-t="test"></a><a href="#log" data-t="log"></a><a href="#how" data-t="how"></a>
+  </nav>
+  <select id="role"><option value="planta" data-t="planta"></option><option value="rrhh" data-t="rrhh"></option></select>
+  <button class="lang" type="button"></button>
+</header>
+
+<main id="view-ask" class="ask">
+  <aside class="docs">
+    <details id="docbox"><summary data-t="docs"></summary>
+      <h2 data-t="docs"></h2>
+      <label class="drop" id="drop"><input type="file" id="file" accept="application/pdf,.pdf"><strong data-t="drop"></strong><small data-t="dropNote"></small></label>
+      <label class="check"><input type="checkbox" id="private"><span data-t="priv"></span></label>
+      <ul id="doclist"></ul>
+    </details>
+  </aside>
+  <section class="talk">
+    <div id="thread" aria-live="polite"></div>
+    <div class="box">
+      <div class="scope" id="scope" hidden><span></span><button type="button" data-t="all"></button></div>
+      <form id="form"><input id="question" autocomplete="off" maxlength="500" minlength="3" required><button class="btn" data-t="send"></button></form>
+    </div>
+  </section>
+  <aside class="viewer" id="viewer"></aside>
+</main>
+<main id="view-test" class="panel" hidden></main>
+<main id="view-log" class="panel" hidden></main>
+<main id="view-how" class="panel" hidden></main>
+<script type="module" src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+[
+  {"file": "manual-prensa-ph200.pdf", "title": "Manual de la prensa PH-200", "roles": ["planta", "rrhh"]},
+  {"file": "reglamento-interno.pdf", "title": "Reglamento interno", "roles": ["planta", "rrhh"]},
+  {"file": "derrames-escaneado.pdf", "title": "Procedimiento ante derrames", "roles": ["planta", "rrhh"]},
+  {"file": "compressor-ac15.pdf", "title": "AC-15 Air Compressor", "roles": ["planta", "rrhh"]},
+  {"file": "escala-salarial.pdf", "title": "Escala salarial 2026", "roles": ["rrhh"]}
+]

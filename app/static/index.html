@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Asistente de documentos</title>
+<meta name="description" content="Demo: preguntas sobre PDF con la página de origen marcada.">
+<meta name="robots" content="noindex">
+<link rel="icon" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="front">
+<header><span class="brand" data-t="name">Asistente de documentos</span><button class="lang" type="button">English</button></header>
+<main>
+  <div class="stack">
+    <h1 data-t="h1">Preguntale al manual y mirá la página de donde sale la respuesta</h1>
+    <p data-t="intro"></p>
+    <div class="enter">
+      <button class="btn" type="button" data-role="planta" data-t="enterPlant">Entrar como personal de planta</button>
+      <button class="btn light" type="button" data-role="rrhh" data-t="enterHr">Entrar como Recursos Humanos</button>
+    </div>
+    <p class="small" data-t="noPass"></p>
+    <p class="small" id="problem" role="alert" hidden></p>
+  </div>
+  <figure class="sheet">
+    <h2 data-t="sample"></h2>
+    <table>
+      <tr><th data-t="code"></th><th data-t="todo"></th></tr>
+      <tr class="hit"><td>E17</td><td data-t="e17"></td></tr>
+      <tr><td>E23</td><td data-t="e23"></td></tr>
+      <tr><td>E31</td><td data-t="e31"></td></tr>
+    </table>
+    <figcaption class="reply"><b data-t="sq"></b><span data-t="sa"></span><br><mark data-t="sp"></mark></figcaption>
+  </figure>
+</main>
+<script type="module" src="/static/index.js"></script>
+</body>
+</html>

@@ -1,0 +1,276 @@
+[
+ {
+  "question": "¿Cada cuánto se cambia el filtro de retorno de la prensa?",
+  "role": "planta",
+  "expect": "answer",
+  "document": "Manual de la prensa PH-200",
+  "pages": [
+   2
+  ],
+  "contains": [
+   [
+    "500"
+   ]
+  ]
+ },
+ {
+  "question": "¿Qué aceite lleva la PH-200 y cuántos litros entran?",
+  "role": "planta",
+  "expect": "answer",
+  "document": "Manual de la prensa PH-200",
+  "pages": [
+   1,
+   2
+  ],
+  "contains": [
+   [
+    "VG 46"
+   ],
+   [
+    "180"
+   ]
+  ]
+ },
+ {
+  "question": "Me aparece E17 en el tablero, ¿qué hago?",
+  "role": "planta",
+  "expect": "answer",
+  "document": "Manual de la prensa PH-200",
+  "pages": [
+   4
+  ],
+  "contains": [
+   [
+    "30"
+   ],
+   [
+    "radiador"
+   ]
+  ]
+ },
+ {
+  "question": "¿Con cuánta fuerza ajusto los tornillos de la tapa del cilindro?",
+  "role": "planta",
+  "expect": "answer",
+  "document": "Manual de la prensa PH-200",
+  "pages": [
+   3
+  ],
+  "contains": [
+   [
+    "710"
+   ]
+  ]
+ },
+ {
+  "question": "Trabajamos en tres turnos. ¿Cambia el plan de mantenimiento?",
+  "role": "planta",
+  "expect": "answer",
+  "document": "Manual de la prensa PH-200",
+  "pages": [
+   2
+  ],
+  "contains": [
+   [
+    "mitad"
+   ]
+  ]
+ },
+ {
+  "question": "¿Quién puede sacar un candado de bloqueo?",
+  "role": "planta",
+  "expect": "answer",
+  "document": "Manual de la prensa PH-200",
+  "pages": [
+   3
+  ],
+  "contains": [
+   [
+    "persona",
+    "quien",
+    "propio"
+   ]
+  ]
+ },
+ {
+  "question": "Entré hace 7 años, ¿cuántos días de vacaciones me tocan?",
+  "role": "planta",
+  "expect": "answer",
+  "document": "Reglamento interno",
+  "pages": [
+   1
+  ],
+  "contains": [
+   [
+    "21"
+   ]
+  ]
+ },
+ {
+  "question": "Me caso en mayo, ¿cuántos días me dan?",
+  "role": "planta",
+  "expect": "answer",
+  "document": "Reglamento interno",
+  "pages": [
+   2
+  ],
+  "contains": [
+   [
+    "10"
+   ]
+  ]
+ },
+ {
+  "question": "Estoy enfermo, ¿a quién aviso y cuándo llevo el certificado?",
+  "role": "planta",
+  "expect": "answer",
+  "document": "Reglamento interno",
+  "pages": [
+   2
+  ],
+  "contains": [
+   [
+    "220"
+   ],
+   [
+    "48"
+   ]
+  ]
+ },
+ {
+  "question": "¿Puedo mirar el celular al lado de la máquina?",
+  "role": "planta",
+  "expect": "answer",
+  "document": "Reglamento interno",
+  "pages": [
+   3
+  ],
+  "contains": [
+   [
+    "no"
+   ]
+  ]
+ },
+ {
+  "question": "Se volcó aceite en el piso, ¿lo limpio con agua?",
+  "role": "planta",
+  "expect": "answer",
+  "document": "Procedimiento ante derrames",
+  "pages": [
+   1
+  ],
+  "contains": [
+   [
+    "no"
+   ],
+   [
+    "agua"
+   ]
+  ]
+ },
+ {
+  "question": "¿Dónde está el kit antiderrame?",
+  "role": "planta",
+  "expect": "answer",
+  "document": "Procedimiento ante derrames",
+  "pages": [
+   1
+  ],
+  "contains": [
+   [
+    "B4"
+   ]
+  ]
+ },
+ {
+  "question": "¿Cada cuánto se cambia el filtro de aire del compresor?",
+  "role": "planta",
+  "expect": "answer",
+  "document": "AC-15 Air Compressor",
+  "pages": [
+   1
+  ],
+  "contains": [
+   [
+    "2,000",
+    "2.000",
+    "2000"
+   ]
+  ]
+ },
+ {
+  "question": "El compresor se apagó solo. ¿Cuánto espero para reiniciarlo?",
+  "role": "planta",
+  "expect": "answer",
+  "document": "AC-15 Air Compressor",
+  "pages": [
+   2
+  ],
+  "contains": [
+   [
+    "20"
+   ]
+  ]
+ },
+ {
+  "question": "How many days off do I get if my father dies?",
+  "role": "planta",
+  "expect": "answer",
+  "document": "Reglamento interno",
+  "pages": [
+   2
+  ],
+  "contains": [
+   [
+    "3",
+    "three"
+   ]
+  ]
+ },
+ {
+  "question": "¿Cuánto gana un supervisor de turno?",
+  "role": "rrhh",
+  "expect": "answer",
+  "document": "Escala salarial 2026",
+  "pages": [
+   1
+  ],
+  "contains": [
+   [
+    "2.680.000"
+   ]
+  ]
+ },
+ {
+  "question": "¿Cuánto gana un supervisor de turno?",
+  "role": "planta",
+  "expect": "refuse",
+  "document": null,
+  "pages": [],
+  "contains": []
+ },
+ {
+  "question": "¿Cuántos días de licencia por paternidad me corresponden?",
+  "role": "planta",
+  "expect": "refuse",
+  "document": null,
+  "pages": [],
+  "contains": []
+ },
+ {
+  "question": "¿Cuál es el precio de la prensa PH-200?",
+  "role": "planta",
+  "expect": "refuse",
+  "document": null,
+  "pages": [],
+  "contains": []
+ },
+ {
+  "question": "¿Quién ganó el Mundial de 2022?",
+  "role": "planta",
+  "expect": "refuse",
+  "document": null,
+  "pages": [],
+  "contains": []
+ }
+]

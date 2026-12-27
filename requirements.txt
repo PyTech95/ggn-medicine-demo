@@ -1,0 +1,11 @@
+anthropic==2.25.0
+fastapi==0.169.0
+numpy==2.5.5
+onnxruntime==1.32.0
+pgvector==0.5.1
+pillow==13.0.0
+psycopg[binary,pool]==3.3.11
+pypdfium2==5.16.1
+python-multipart==0.0.37
+tokenizers==0.23.3
+uvicorn==0.58.0
