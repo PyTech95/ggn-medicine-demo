@@ -1,0 +1,25 @@
+# ANTHROPIC_API_KEY is added by hand on the service's Environment page, never here.
+databases:
+  - name: document-assistant-db
+    databaseName: document_assistant_db
+    user: document_assistant_db_user
+    plan: free
+    region: oregon
+    postgresMajorVersion: "18"
+    ipAllowList: []
+services:
+  - type: web
+    name: document-assistant
+    runtime: docker
+    repo: https://github.com/PyTech95/ggn-medicine-demo
+    branch: rag-assistant-concept
+    plan: free
+    region: oregon
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: document-assistant-db
+          property: connectionString
+      - key: LLM_ANSWERS_PER_DAY
+        value: "100"
