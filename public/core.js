@@ -1,0 +1,36 @@
+/* Working parts with no page in them, so they can be tested on their own. */
+const IL={};(()=>{
+const fold=IL.fold=s=>String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[’']/g,' ');
+const STOP=new Set('a an and are as at be by can do does for from has have how i in into is it its me my of on or our that the their there this to use want was we what when where which who why with you your about find get need les le la l un une des de du d et en pour que qui sur dans au aux est sont avec par mon ma mes nos je vous nous comment'.split(' '));
+const stem=w=>w.length>4?w.replace(/(ies)$/,'y').replace(/(?<=[^s])s$/,'').replace(/ing$/,'').replace(/x$/,''):w;
+/* Words people use, and words the science uses, in English and French */
+const SYN=[['milk','dairy','lait','laitier','laitiere'],['cow','cattle','bovine','vache','bovin'],['feed','forage','fodder','grass','fourrage','aliment','pasture','paturage','herbe'],['goat','sheep','ruminant','chevre','mouton','ppr','plague','peste'],['pig','pork','porc'],['chicken','poultry','volaille','poulet'],['climate','drought','methane','emission','climat','secheresse','weather','meteo'],['woman','women','gender','empowerment','femme','genre'],['health','disease','sick','vet','vaccine','veterinary','sante','maladie','malade','vaccin'],['money','invest','investment','plan','policy','politique','investir','fund'],['food','safety','salmonella','safe','market','hygiene','securite','marche','sanitaire'],['breeding','genetic','breed','bull','gene','genetique','race'],['farmer','smallholder','eleveur','agriculteur','paysan'],['herder','pastoralist','pasteur','nomad'],['land','soil','restore','restoration','terre','sol'],['radio','voice','advice','conseil'],['cassava','manioc','peel'],['paper','publication','report','study','rapport','etude']].map(g=>g.map(w=>stem(w)));
+const toks=IL.toks=s=>fold(s).split(/[^a-z0-9]+/).filter(w=>w&&!STOP.has(w)).map(stem);
+const near=IL.near=(a,b)=>{if(a===b)return 0;if(Math.abs(a.length-b.length)>1)return 9;let d=[...Array(a.length+1)].map((_,i)=>[i]);for(let j=1;j<=b.length;j++)d[0][j]=j;for(let i=1;i<=a.length;i++)for(let j=1;j<=b.length;j++){d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]!==b[j-1]));if(i>1&&j>1&&a[i-1]===b[j-2]&&a[i-2]===b[j-1])d[i][j]=Math.min(d[i][j],d[i-2][j-2]+1)}return d[a.length][b.length]};
+/* items: {t title, k keywords, b body, c countries[]} -> [{i, s score, why[]}] */
+IL.index=I=>I.map(i=>({i,t:toks(i.t),k:toks((i.k||'')+' '+(i.c||[]).join(' ')),b:toks(i.b||'')}));
+IL.search=(X,q)=>{const Q=[...new Set(toks(q))];if(!Q.length)return[];const R=[];for(const x of X){let s=0,hit=0;const why=[];for(const w of Q){const g=SYN.find(g=>g.includes(w))||[w];let best=0,wy='';const tr=(L,p,nm)=>{for(const y of L){let v=0,r='';if(y===w)v=p;else if(g.includes(y)){v=p*.75;r=y}else if(w.length>3&&y.startsWith(w))v=p*.7;else if(w.length>4&&y.length>4&&near(w,y)<2){v=p*.6;r=y}if(v>best){best=v;wy=r&&r!==w?[w,r]:[w,'']}}};tr(x.t,10);tr(x.k,7);tr(x.b,3);if(best){hit++;s+=best+(x.k.includes(w)?1:0)+(x.k[0]===w?1:0);why.push(wy)}}
+ if(hit&&hit>=Math.ceil(Q.length*.6))R.push({i:x.i,s:s*(hit/Q.length)*(x.i.w||1),why})}return R.sort((a,b)=>b.s-a.s)};
+/* Citations people can paste */
+IL.cite=(p,f)=>{const u='https://hdl.handle.net/'+p.h,A=p.a;if(f==='bib')return`@misc{${fold(A[0].split(',')[0]).replace(/[^a-z]/g,'')}${p.y},\n  title = {${p.t}},\n  author = {${A.join(' and ')}},\n  year = {${p.y}},\n  url = {${u}}\n}`;if(f==='ris')return['TY  - GEN',...A.map(a=>'AU  - '+a),'TI  - '+p.t,'PY  - '+p.y,'UR  - '+u,'ER  - '].join('\n');
+ const N=A.map(a=>{const[l,r='']=a.split(/,\s*/);return l+(r?', '+r.split(/[\s.]+/).filter(Boolean).map(x=>x[0]+'.').join(' '):'')});return`${N.length>1?N.slice(0,-1).join(', ')+', & '+N[N.length-1]:N[0]} (${p.y}). ${p.t}. ${u}`};
+/* A moved page: compare the words in the old address with every page we have */
+IL.moved=(path,P)=>{const W=toks(decodeURIComponent(String(path).replace(/^https?:\/\/[^/]+/,'').replace(/%(?![0-9a-f]{2})/gi,' ')).replace(/index\.php|\.html?|\bresearch\b|\bnews\b|\bknowledge\b|\bpublications?\b|\bnode\b/g,' '));if(!W.length)return[];return P.map(p=>{const T=new Set(toks(p.t+' '+(p.k||'')));let n=0;W.forEach(w=>{if(T.has(w)||[...T].some(t=>t.length>4&&w.length>4&&near(t,w)<2))n++});return{p,s:n/Math.max(W.length,3)}}).filter(x=>x.s>=.34).sort((a,b)=>b.s-a.s).slice(0,3)};
+/* Shortest way between two pages, counted in clicks */
+IL.path=(G,a,b)=>{const S={[a]:null},Q=[a];while(Q.length){const n=Q.shift();if(n===b){const r=[n];let x=n;while(S[x]){x=S[x];r.unshift(x)}return r}for(const m of G[n]||[])if(!(m in S)){S[m]=n;Q.push(m)}}return null};
+/* Does the story do what ILRI's best stories do? */
+const LONG=/\b(utili[sz]e|leverag\w*|stakeholders?|multi-?\w*al|framework|synerg\w*|capacity[- ]building|paradigm|operationali[sz]\w*|mainstream\w*|holistic)\b/i;
+IL.story=S=>{const O=[],B=S.B,txt=B.filter(b=>b.t==='p').map(b=>b.v),q=B.filter(b=>b.t==='q'),w=txt.join(' ').split(/\s+/).filter(Boolean).length,f=txt[0]||'';const add=(k,ok,m,fix)=>O.push({k,ok,m,fix});
+ add('open',f.length>0&&!/\b(ILRI|International Livestock|project|researchers|launched|partners)\b/.test(f.split(/[.!?]/)[0]),'Opens with the problem, not with us','Move the project or the institute out of the first sentence. Start with what went wrong for someone.');
+ add('pair',q.some(x=>x.r==='farmer')&&q.some(x=>x.r==='scientist'),'A farmer and a scientist both speak',q.some(x=>x.r==='farmer')?'Add a quote from a scientist.':q.some(x=>x.r==='scientist')?'Add a quote from a farmer.':'Add one quote from a farmer and one from a scientist.');
+ add('image',/\b(like a|like an|as if|the size of|is a kind of|works like|think of)\b/i.test(txt.join(' ')),'Has one comparison readers can picture','Add one: “it works like a …”.');
+ add('end',/\b(next|will|plan|plans|coming|by 20\d\d)\b/i.test(txt[txt.length-1]||''),'Ends with what happens next','Say in the last paragraph what comes next.');
+ const l=txt.join(' ').match(LONG);add('plain',!l,'Uses everyday words',l?`Find another word for “${l[0]}”.`:'');
+ add('alt',!!(S.alt||'').trim(),'The photo is described for blind readers','Write one line that says what the photo shows.');
+ add('len',w>=60,'Long enough to tell a story',`${w} words so far. Aim for 60 or more in this demo.`);return O};
+/* Which country and which solution does a new CGSpace record belong to? */
+IL.match=(r,SOL)=>{const X=IL.index(SOL.map(s=>({t:s.t,k:s.k,b:s.p+' '+s.w,s})));const R=IL.search2(X,r.t+' '+(r.s||[]).join(' '));if(!R.length)return null;let{x,s}=R[0];const both=(r.c||[]).some(c=>x.i.s.c.includes(c));s=Math.min(97,Math.round(s*100*(both?1.25:.8)));return{id:x.i.s.id,pc:s,both}};
+IL.search2=(X,t)=>{const T=[...new Set(toks(t))].filter(w=>w.length>3&&!['livestock','evaluat','report','african'].includes(w));return X.map(x=>{const L=new Set([...x.t,...x.k]);let n=0;T.forEach(w=>{const g=SYN.find(g=>g.includes(w));if(L.has(w)||(g&&g.some(y=>L.has(y))))n++});return{x,s:n/Math.max(3,T.length)}}).filter(r=>r.s>.12).sort((a,b)=>b.s-a.s)};
+/* When a page has done its job */
+IL.audit=(p,r)=>p.v>=r.views?'keep':p.m<r.months?'watch':p.pub?'merge':'archive';
+if(typeof module!=='undefined')module.exports=IL})();
