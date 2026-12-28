@@ -1,0 +1,1 @@
+cd /home/user/mo; bash src/bundle.sh >/dev/null; node src/peek.cjs; cd /tmp; ffmpeg -y -loglevel error -i mo0.jpg -i mo1.jpg -i mo2.jpg -i mo3.jpg -filter_complex "[0][1]hstack[a];[2][3]hstack[b];[a][b]vstack,scale=1900:-1" mo.jpg
