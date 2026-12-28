@@ -1,0 +1,4 @@
+const {chromium}=require('playwright');(async()=>{const b=await chromium.launch(),B='http://localhost:8145/',O='/tmp/f/pdf/';const c=await b.newContext({viewport:{width:390,height:760},deviceScaleFactor:2.5,reducedMotion:'reduce'}),p=await c.newPage();
+const s=async(n,u,sel)=>{await p.goto(B+u);await p.waitForTimeout(300);await p.evaluate(e=>scrollTo(0,document.querySelector(e).getBoundingClientRect().top+scrollY-10),sel);await p.waitForTimeout(150);await p.screenshot({path:O+n+'.jpg',type:'jpeg',quality:86})};
+await s('m1','index.html','.hd');await s('m2','index.html','.nb');await s('m3','events.html','h1');await s('m4','staff.html#numbers','h1');
+const d=await(await b.newContext({viewport:{width:1366,height:768},deviceScaleFactor:2,reducedMotion:'reduce'})).newPage();await d.goto(B);await d.waitForTimeout(400);await d.screenshot({path:O+'desk.jpg',type:'jpeg',quality:86});await b.close()})()
