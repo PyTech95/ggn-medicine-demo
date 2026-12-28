@@ -12,7 +12,7 @@ H=f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>One list
 <p>A {a(U+'demo.mp4','video under one minute')} shows it from start to end.</p>
 <h2 {nb}>What we saw, and what the concept does</h2>
 {tb(('Today','In the concept'),[
-('<b>“Orders cannot be taken online.”</b> People print a form, fill it in and mail it with a check','An order in about two minutes. The check can still come by mail, with a four-letter code on it'),
+('<b>“Orders cannot be taken online.”</b> People print a form, fill it in and mail it with a check','An order in about two minutes. The check can still come by mail, with a short code on it'),
 ('<b>Two places for the stock.</b> The sale page of December 17 shows nannyberry in stock, the 2027 form marks it as sold out','One number. The website shows it, and the paper form is made from it when you print it'),
 ('<b>Two last days.</b> April 23 on the tree form, April 21 on the plant and seed form','One date in one place'),
 ('<b>The choice needs the fact sheets</b> on another page','All 26 trees and shrubs, drawn to one scale from the heights on your form. “Under a power line” leaves only what stays low'),
