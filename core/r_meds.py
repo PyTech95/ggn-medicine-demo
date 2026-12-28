@@ -353,7 +353,18 @@ async def choose_substitutes(oid: int, req: Request, u=Depends(auth)):
             it.pop("alt")
     sub = int(round(sum(i["qty"] * i["price"] for i in items)))
     disc = min(sub, mo["discount"] or 0)
-    fee = 0 if sub - disc >= setting("med_free_above") else int(setting("med_delivery_fee"))
+    # the delivery charge stays the one in the quote; only an order that reaches the free-delivery value (when Admin has
+    # set one: 0 means never free) or drops back below it changes it
+    free_above = setting("med_free_above") or 0
+    was_free = free_above and (mo["subtotal"] or 0) - (mo["discount"] or 0) >= free_above
+    if free_above and sub - disc >= free_above:
+        fee = 0
+    elif was_free:
+        from .v5 import med_fee
+        d = q("SELECT * FROM distributors WHERE id=?", (mo["dist_id"],), one=True)
+        fee = med_fee(d, mo["lat"], mo["lng"])["fee"]
+    else:
+        fee = mo["delivery_fee"] or 0
     update("med_orders", oid, items=json.dumps(items), subtotal=sub, discount=disc, delivery_fee=fee,
            total=sub - disc + fee, updated=now())
     return view(q("SELECT * FROM med_orders WHERE id=?", (oid,), one=True))

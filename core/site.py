@@ -630,7 +630,7 @@ def area_detail(s: str, req: Request):
 @router.get("/medicines", response_class=HTMLResponse)
 def medicines(req: Request):
     B = C.BRAND
-    fee, free_above = int(setting("med_delivery_fee")), int(setting("med_free_above"))
+    fmin, free_above = int(setting("med_fee_min") or 0), int(setting("med_free_above") or 0)
     ph = q("SELECT name, sector, drug_licence FROM distributors WHERE retail=1 AND active=1")
     phl = "".join(f"<li><span>{E(p['name'])} · {E(p['sector'])}</span><b>{E(p['drug_licence'] or '')}</b></li>"
                   for p in ph)
@@ -641,17 +641,17 @@ medicines to your door, usually within two hours.</p>
 <li><h3>Upload the prescription</h3><p>Take a photo of it in the app, or write what you need. Choose who it is for and the
 delivery address.</p></li>
 <li><h3>Get a priced quote</h3><p>The pharmacist checks it and sends each medicine with its price. Nothing is charged yet.</p></li>
-<li><h3>Approve and pay</h3><p>Pay online, or choose cash or UPI at the door. Delivery is {rupee(fee)}, free on orders of
-{rupee(free_above)} or more.</p></li>
-<li><h3>Hand over a one-time code</h3><p>The rider gives you the parcel only after you share the OTP we send you, so it
-reaches the right person.</p></li></ol>
+<li><h3>Approve and pay</h3><p>Pay online, or choose cash or UPI at the door. The delivery charge goes by
+the distance from the shop, from {rupee(fmin)}, and is shown before you approve.{f" It is free on orders of {rupee(free_above)} or more." if free_above else ""}</p></li>
+<li><h3>Track it to your door</h3><p>The shop gives your medicines only to a rider who has your order's code. From then on
+you follow the rider live on the map.</p></li></ol>
 <p><a class="btn" href="/app#/p/meds">Upload a prescription</a></p>
 <h2>Partner pharmacies</h2><ul class="rate">{phl or '<li>Pharmacies are being added.</li>'}</ul>
 <p class="note">Schedule H and H1 medicines are dispensed only against a valid prescription from a registered medical
 practitioner. The pharmacy may decline an order or call you to confirm details.</p></section>"""
     return page(req, f"Medicine delivery with prescription in {B['city']} · {B['name']}",
                 f"Upload a prescription, get a quote from a licensed pharmacy and get medicines delivered at home in "
-                f"{B['city']} with OTP-verified delivery.", body, "/medicines", [org_ld(req)], "/medicines")
+                f"{B['city']} with live tracking.", body, "/medicines", [org_ld(req)], "/medicines")
 
 
 def _form(kind_default, kinds, extra=""):

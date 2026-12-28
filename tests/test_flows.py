@@ -564,6 +564,9 @@ def test_v4_medicine_generics_refill_reorder():
     qq = call("POST", f"/api/dist/meds/{o['id']}/quote", "9810000202", json={"items": [
         {"name": "Metformin 500 mg SR", "qty": 4, "price": 36, "alt_name": "Metformin 500 mg SR · generic", "alt_price": 18}]})
     assert qq["items"][0]["alt"]["price"] == 18 and qq["can_save"] == 72
+    # taking the cheaper brand lowers the medicine price only: the delivery charge of the quote stays
+    sw = call("POST", f"/api/patient/meds/{o['id']}/choose", PATIENT, json={"use_alt": [0]})
+    assert qq["delivery_fee"] > 0 and sw["delivery_fee"] == qq["delivery_fee"] and sw["total"] == qq["total"] - 72
 
 
 def test_v5_shops_quotes_clinics_plans_hr():
