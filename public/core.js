@@ -1,0 +1,17 @@
+/* All rules of the carousel. No page code here, so node can test it. */
+(g=>{const P2=x=>String(x).padStart(2,'0'),ms=d=>Date.parse(d+'T00:00:00Z'),addD=(d,n)=>new Date(ms(d)+n*864e5).toISOString().slice(0,10),wd=d=>new Date(ms(d)).getUTCDay();
+const WD=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'],MO=['January','February','March','April','May','June','July','August','September','October','November','December'],ds=d=>`${MO[+d.slice(5,7)-1]} ${+d.slice(8)}`,dl=d=>`${WD[wd(d)]}, ${ds(d)}`,usd=n=>'$'+(n%1?n.toFixed(2):n.toLocaleString('en-US'));
+/* weekends in spring and fall, every day from mid-June to Labor Day */
+const NOW='2027-05-10',END='2027-10-31',LAB='2027-09-06',DAY='2027-06-19',daily=d=>d>=DAY&&d<=LAB,opens=d=>d>=NOW&&d<=END&&(daily(d)||[0,6].includes(wd(d))||d==='2027-05-31'),SL=['11:00 AM','1:00 PM','3:00 PM'];
+/* parties: 175 for ten children, 17.50 for each more, up to 20 */
+const party=n=>175+Math.max(0,n-10)*17.5,PMAX=20;
+/* events: 250 or 450 an hour, two hours at least */
+const event=(n,h)=>(n<=25?250:450)*Math.max(2,h),EMAX=50,quiet=d=>d>NOW&&d<=END&&!opens(d);
+const code=n=>{const a='ACDEFGHJKLMNPQRTUVWXY34679';let x=(n*48271+31337)%456976,s='';for(let i=0;i<4;i++){s+=a[x%26];x=Math.floor(x/26)+5}return s};
+/* 66 horses: 18 that stand outside, 42 that jump and 6 that stand inside */
+const NM='Admiral,Bluebell,Captain,Dandelion,Ember,Fogbell,Ginger,Harbor,Indigo,Juniper,Kestrel,Lantern,Marigold,Nutmeg,Osprey,Pepper,Quill,Rosie,Saffron,Tide,Umber,Velvet,Willow,Yarrow,Zephyr,Anchor,Biscuit,Clover,Dapple,Echo,Fern,Gull,Hazel,Iris,Jubilee,Kite,Lark,Maple,Nantucket,Olive,Pearl,Quahog,River,Sandy,Thistle,Violet,Whistle,Aster,Beacon,Cocoa,Daisy,Ebony,Flint,Glory,Honey,Ivy,Jasper,Kelp,Linden,Misty,North Star,Opal,Poppy,Robin,Sailor,Teasel'.split(','),FR=[4,12,21,30,37,48,59];
+const HO=(()=>{const o=[];for(let r=0;r<4;r++)for(let c=0;c<18;c++){if(r&&(c===4||c===13))continue;const i=o.length,st=r===0||(r===3&&[2,6,8,11,15,17].includes(c));o.push({i,r,c,st,n:NM[i],by:FR.includes(i)?'':['the Whitcomb family','the Abara family','Class of 1978','Lena and Theo','the Nakashima family','Hull Bay Sailors','Grandma Ruth','the Castellano family'][(i*5)%8],kd:FR.includes(i)?'':i%5<2?'for good':'this season'})}return o})();
+const HOST={wi:'Wilhelmina',bo:'Bo',sa:'Santosh'};
+const SEED=[{c:'W4GT',k:'p',d:'2027-05-15',s:1,n:'Marisol',w:'Teresa Quintero',ch:14,i:'wi',ho:30},{c:'R7QX',k:'p',d:'2027-05-15',s:2,n:'Desmond',w:'Paulette Greer',ch:10,i:'',ho:4},{c:'H3MD',k:'p',d:'2027-05-22',s:0,n:'Ingrid',w:'Lars Holm',ch:18,i:'',ho:21},{c:'N9YK',k:'e',d:'2027-06-02',s:0,n:'Retirement of Ms. Alvarado',w:'Hull teachers',ch:40,h:3,i:'bo'}],WAIT=[{n:'June Pickering',e:1},{n:'Omar and Beth Haddad',e:2},{n:'South Shore Quilters',e:3}],OFF=[33];
+const days=(from,n)=>{const o=[];for(let d=from;d<=END&&o.length<n;d=addD(d,1))if(opens(d))o.push(d);return o},qdays=(from,n)=>{const o=[];for(let d=from;d<=END&&o.length<n;d=addD(d,1))if(quiet(d))o.push(d);return o},free=(d,A)=>opens(d)?SL.map((_,i)=>i).filter(i=>!A.some(v=>v.k==='p'&&v.d===d&&v.s===i)):[],efree=(d,A)=>quiet(d)&&!A.some(v=>v.k==='e'&&v.d===d);
+g.PC={addD,wd,ds,dl,usd,WD,MO,NOW,END,SL,opens,daily,quiet,party,PMAX,event,EMAX,code,HO,HOST,SEED,WAIT,OFF,days,qdays,free,efree};if(typeof module!=='undefined')module.exports=g.PC})(typeof window!=='undefined'?window:globalThis);

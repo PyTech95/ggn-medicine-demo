@@ -1,0 +1,3 @@
+const O=require('../public/core.js'),A=require('assert');A.equal(O.HO.length,66);A.equal(O.HO.filter(h=>!h.st).length,42);A.equal(new Set(O.HO.map(h=>h.n)).size,66);A.equal(O.HO.filter(h=>!h.by).length,7);
+A.equal(O.party(10),175);A.equal(O.party(4),175);A.equal(O.party(20),350);A.equal(O.party(11),192.5);A.equal(O.usd(192.5),'$192.50');A.equal(O.event(25,1),500);A.equal(O.event(26,3),1350);
+A(O.opens('2027-05-15')&&!O.opens('2027-05-12')&&O.opens('2027-07-14')&&O.opens('2027-05-31'));A.equal(O.wd('2027-09-06'),1);A.deepEqual(O.free('2027-05-15',O.SEED),[0]);for(const v of O.SEED)A(v.k==='p'?O.opens(v.d):O.quiet(v.d),v.c);A(!O.efree('2027-06-02',O.SEED));console.log('core ok',O.days(O.NOW,5),O.qdays(O.addD(O.NOW,1),4))
