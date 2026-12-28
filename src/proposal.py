@@ -2,14 +2,15 @@
 src=open('/tmp/p15/p.py').read();ns={};exec(src[:src.index("nb=")],ns)
 a,tb=ns['a'],ns['tb'];U='https://neighborhood-site-concept.onrender.com/carousel/';P='/home/user/pc/public/'
 CSS=ns['CSS'].replace('Bri','Cz').replace('/home/user/ff/public/bg.woff2',P+'fi.woff2').replace('/home/user/ff/public/art/hero.webp','desk.jpg').replace('200 800','300 900').replace('#10262b','#22201c').replace('#f5b83d','#ffc94d').replace('#6d858c','#6a7488').replace('#c3d3d6','#d3d8e2')
-F="@font-face{font-family:Cp;src:url(/home/user/pc/public/cp.woff2)}.g4 img{aspect-ratio:39/62;object-fit:cover;object-position:top}body{font-family:Cz!important}h1,h2,h3{font-family:Cp,serif!important;font-weight:400!important}.top img{border:0}.top{margin:0 0 12pt}h1.t{color:#22201c;font-size:33pt;line-height:1.05;margin-bottom:8pt}"
+F="@font-face{font-family:Cp;src:url(/home/user/pc/public/cp.woff2)}.g4 img{aspect-ratio:39/58;object-fit:cover;object-position:top}body{font-family:Cz!important}h1,h2,h3{font-family:Cp,serif!important;font-weight:400!important}.top img{border:0;aspect-ratio:1366/690;object-fit:cover;object-position:top}.top{margin:0 0 12pt}h1.t{color:#22201c;font-size:33pt;line-height:1.05;margin-bottom:8pt}"
 nb='style="break-before:page;margin-top:0"'
-H=f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Can we have the party on the carousel? A first note from PyTech Digital</title><style>@page{{size:Letter}}{CSS}{F}</style></head><body>
-<h1 class="t">Can we have the party on the carousel?</h1><p class="by">A first note for the Paragon Carousel, with a working concept<br><b>PyTech Digital Private Limited</b>, December 2026</p><figure class="top"><img src="desk.jpg"></figure>
+H=f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>A party on the carousel? A first note from PyTech Digital</title><style>@page{{size:Letter}}{CSS}{F}</style></head><body>
+<h1 class="t">A party on the carousel?</h1><p class="by">A first note for the Paragon Carousel, with a working concept<br><b>PyTech Digital Private Limited</b>, December 2026</p><figure class="top"><img src="desk.jpg"></figure>
 <p>Dear friends of the Paragon Carousel,</p>
 <p>A parent who wants a birthday on the carousel, a company that wants a private evening, and a family that wants to adopt a horse all have to write or call, and then wait for your answer. This is a working concept in which they see the free days, the price and the free horses, and book or ask at once.</p>
 <div class="lk"><div><b>1. The concept</b>{a(U,U[8:])}<br>Take a ride and tap a horse.</div><div class="hi"><b>2. DEMO LOGIN: three people</b>{a(U+'login.html',U[8:]+'login.html')}<br>No password. Events, operator, fundraising.</div></div>
 <p>A {a(U+'demo.mp4','video under one minute')} shows it from start to end.</p>
+<h3>What stays as it is</h3><p>Your prices, the phone, and your last word on every event and adoption. People without internet still call, and you type them in once.</p>
 <h2 {nb}>What we saw, and what the concept does</h2>
 {tb(('Today','In the concept'),[
 ('<b>Parties</b> are booked by email or phone','Parents see the free times and book one, also at night when nobody can answer'),
@@ -20,7 +21,6 @@ H=f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Can we h
 ('<b>A horse needs repair</b>','One tap. Its adopter, and a child who chose it for a birthday, get a message'),
 ('<b>The newsletter box</b> on your home page still has sample text in it','It would work, with every guest who says yes')],('42%','58%'))}
 <div class="g4"><figure><img src="m1.jpg"><figcaption>The ride on a phone</figcaption></figure><figure><img src="m2.jpg"><figcaption>Choosing a party time</figcaption></figure><figure><img src="m3.jpg"><figcaption>The adoption card</figcaption></figure><figure><img src="m4.jpg"><figcaption>The operator’s day</figcaption></figure></div>
-<h3>What stays as it is</h3><p>Your prices, the phone, and your last word on every event and adoption. People without internet still call, and you type them in once.</p>
 <h3>Who we are</h3>
 {tb(None,[('<b>Company</b>','PyTech Digital Private Limited, since 2022, Gurugram, India. 15 people: 3 designers, 5 developers and 3 testers among them'),('<b>Published work</b>','11 apps on Google Play, 7 on the App Store and 20 websites: '+a('https://pytechdigital.com/work','pytechdigital.com/work')),('<b>Your team</b>','Rajeev Kumar leads the project. Raj for design, Priya for development, Dheeraj for testing')],('22%','78%'))}
 <h2 {nb}>How we would do it</h2>
