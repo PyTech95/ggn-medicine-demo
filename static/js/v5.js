@@ -147,7 +147,7 @@ async function clinicPage(tab = '') {
     if (!d || !$('#cln')) return;
     S.cl = d;
     const c = d.clinic, open = d.pickups.filter(p => !['DELIVERED', 'CANCELLED'].includes(p.status));
-    const rows = list => `<div class="scroll-x"><table class="tbl"><thead><tr><th>Pickup</th><th>Samples</th><th>Lab</th><th>Status</th><th>Rider</th><th></th></tr></thead><tbody>${list.map(p => `<tr><td><b>${esc(p.code)}</b><div class="tiny muted">${fmtDT(p.created)}</div></td><td>${p.tubes || p.boxes}</td><td>${esc(p.lab_name)}</td><td>${pill(p.status)}</td><td class="small">${esc(p.rider ? p.rider.name : '—')}</td>
+    const rows = list => `<div class="scroll-x"><table class="tbl"><thead><tr><th>Pickup</th><th>Samples</th><th>Lab</th><th>Status</th><th>Rider</th><th></th></tr></thead><tbody>${list.map(p => `<tr><td><b>${esc(p.code)}</b><div class="tiny muted">${fmtDT(p.created)}</div></td><td>${p.samples || p.tubes || p.boxes}</td><td>${esc(p.lab_name)}</td><td>${pill(p.status)}</td><td class="small">${esc(p.rider ? p.rider.name : '—')}</td>
       <td class="nowrap">${p.track_url ? `<a class="btn sm plain" href="${esc(p.track_url)}" target="_blank" rel="noopener">Track</a>` : ''}${['BOOKED', 'OFFERED', 'ASSIGNED', 'CONFIRMED'].includes(p.status) ? ` <button class="btn sm ghost" onclick="clinicCancel(${p.id})">Cancel</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">None yet.</td></tr>'}</tbody></table></div>`;
     if (tab === 'history') { $('#cln').innerHTML = `<div class="d-head"><div><h1>Pickups</h1><div class="muted">${d.month.n} pickups and ${d.month.boxes} boxes in the last 30 days</div></div></div><div class="panel">${rows(d.pickups)}</div>`; return; }
     if ($('#clform')) { setHtml($('#clopen'), rows(open)); return; }

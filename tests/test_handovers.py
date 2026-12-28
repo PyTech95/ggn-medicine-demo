@@ -385,3 +385,4 @@ def test_clinic_pickup_goes_to_the_lab_with_the_otp_and_can_change_riders_on_the
     assert r["ok"]
     hist = next(p for p in call("GET", "/api/clinic/home", CLINIC)["pickups"] if p["id"] == bid)
     assert hist["status"] == "DELIVERED"
+    assert hist["samples"] == 6 and hist["tubes"] == 1      # the clinic's own count stays when the rider counts boxes

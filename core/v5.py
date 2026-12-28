@@ -1021,7 +1021,7 @@ async def clinic_pickup(req: Request, uc=Depends(clinic_of)):
     rec = dict(code=next_code(), type="transport", vehicle="Bike", patient_name=f"{c['name']} ({samples} samples)",
                lab_id=lid, tests="[]", amount=0, addr=f"{c['name']}, {c['sector']}", sector=c["sector"],
                zone_id=z["id"] if z else None, lat=c["lat"], lng=c["lng"], pickup_name=c["name"], boxes=boxes,
-               tubes=samples, slot_date=today_ist().isoformat(), slot="ASAP", status="BOOKED",
+               tubes=samples, samples=samples, slot_date=today_ist().isoformat(), slot="ASAP", status="BOOKED",
                pay_method="lab_billing", pay_status="billed", handover_otp=code4(), created=now(), updated=now(),
                track_token=token(), sla_deadline=now() + deadline * 60, clinic_id=c["id"], cold_chain=1,
                notes=(b.get("notes") or "")[:200], drop_name=lab["name"], drop_addr=lab["address"],
@@ -1317,7 +1317,7 @@ def lab_stats(u=Depends(staff_admin)):
         for label, a, z in months:
             home = q("SELECT COUNT(*) AS n, COUNT(DISTINCT user_id) AS p FROM bookings WHERE lab_id=? AND type='home' "
                      "AND collected_at>=? AND collected_at<?", (l["id"], a, z), one=True)
-            pick = q("SELECT COUNT(*) AS n, COALESCE(SUM(COALESCE(tubes,boxes)),0) AS s, COUNT(DISTINCT "
+            pick = q("SELECT COUNT(*) AS n, COALESCE(SUM(COALESCE(samples,tubes,boxes)),0) AS s, COUNT(DISTINCT "
                      "COALESCE(clinic_id, pickup_name)) AS c FROM bookings WHERE lab_id=? AND type='transport' AND "
                      "status NOT IN ('CANCELLED') AND created>=? AND created<?", (l["id"], a, z), one=True)
             series.append({"month": label, "home": home["n"], "patients": home["p"], "pickups": pick["n"],
@@ -1791,7 +1791,7 @@ def _clinic_view(c):
     c = dict(c)
     c["loc_link"] = loc_link("c", c)
     c["login"] = q("SELECT phone FROM users WHERE role='clinic' AND clinic_id=?", (c["id"],), one=True)
-    c["month"] = q("SELECT COUNT(*) AS n, COALESCE(SUM(COALESCE(tubes,boxes)),0) AS s FROM bookings WHERE "
+    c["month"] = q("SELECT COUNT(*) AS n, COALESCE(SUM(COALESCE(samples,tubes,boxes)),0) AS s FROM bookings WHERE "
                    "type='transport' AND clinic_id=? AND created>=?", (c["id"], now() - 30 * 86400), one=True)
     return c
 

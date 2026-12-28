@@ -271,7 +271,9 @@ MIGRATIONS = [("rider_apps", "email", "TEXT DEFAULT ''"), ("users", "profile_of"
               ("clinics", "loc_token", "TEXT"), ("clinics", "loc_set", "INTEGER DEFAULT 1"),
               ("recipients", "loc_token", "TEXT"), ("recipients", "loc_set", "INTEGER DEFAULT 1"),
               # cash stays with the rider who took it, even when the sample or parcel moves to another rider
-              ("bookings", "cash_rider_id", "INTEGER")]
+              ("bookings", "cash_rider_id", "INTEGER"),
+              # samples a clinic said it is sending; `tubes` becomes the box count when the rider picks them up
+              ("bookings", "samples", "INTEGER")]
 
 DEFAULT_SETTINGS = {
     "slot_capacity": "2",        # visits per rider per slot (territory capacity = riders × this)
