@@ -1,0 +1,5 @@
+const O=require('../public/core.js'),A=require('assert'),S=O.SEED;A.equal(O.dl(O.NOW),'Tuesday 20 April');A(!O.runs('2027-04-28','ev')&&O.runs('2027-05-03','ev')&&!O.runs('2027-05-02','ev')&&!O.runs('2027-09-01','ev'));
+const B=[{d:'2027-06-10',t:'am'},{d:'2027-06-11',t:'day'}];A(O.free('2027-06-10','pm',B)&&!O.free('2027-06-10','day',B)&&O.free('2027-06-10','ev',B)&&!O.free('2027-06-11','am',B)&&O.free('2027-06-11','ev',B)&&!O.free('2027-04-20','am',[])&&!O.free('2027-11-01','am',[]));
+A.deepEqual(O.bill('2027-06-10',O.NOW),{on:'2027-05-13',due:'2027-05-20'});A.deepEqual(O.bill('2027-05-01',O.NOW),{on:O.NOW,due:O.NOW});A.deepEqual([14,15,28,29,42,43].map(n=>O.back(O.addD(O.NOW,n),O.NOW)),[0,50,50,90,90,null]);A.equal(O.next('2027-06-10','day',B)[0],'2027-06-12');
+for(const a of S)A(!S.some(b=>b!==a&&b.d===a.d&&O.hits(a.t,b.t)),a.d);A(S.every(b=>b.p<=12&&b.w<=3&&b.w<=b.p&&O.runs(b.d,b.t)));
+console.log('core ok',S.length,'need crew',S.filter(b=>O.dif(O.NOW,b.d)<=35&&b.cr.length<2).map(b=>b.d.slice(5)+b.t+b.cr.length).join(' '),'| ask',S.filter(b=>!b.ok).length,'| today',JSON.stringify(S[0]));
