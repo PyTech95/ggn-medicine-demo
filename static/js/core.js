@@ -225,6 +225,12 @@ function drawMap(id, items, line, opts = {}) {
     mk.addTo(g); pts.push([it.lat, it.lng]);
   });
   if (line && line.length === 2 && line[0] && line[1] && line[1][0] != null) L.polyline(line, { color: '#0E5E6F', weight: 4, dashArray: '8 8', opacity: .8 }).addTo(g);
+  // one phone reporting from another country must not zoom the city away: far-off points stay on the map, outside the first view
+  if (pts.length > 3) {
+    const mid = i => pts.map(p => p[i]).sort((x, y) => x - y)[pts.length >> 1], la = mid(0), ln = mid(1);
+    const near = pts.filter(p => Math.abs(p[0] - la) < 1 && Math.abs(p[1] - ln) < 1);
+    pts.splice(0, pts.length, ...near);
+  }
   if (!S.fitted[id] && (pts.length || opts.fitZones)) {
     if (opts.fitZones && opts.zones && opts.zones.length) m.fitBounds(opts.zones.flatMap(z => z.corners), { padding: [10, 10] });
     else if (pts.length === 1) m.setView(pts[0], 15); else m.fitBounds(pts, { padding: [36, 36], maxZoom: 16 });
