@@ -1,0 +1,12 @@
+require('../public/core.js');const a=require('assert'),{nums,read,T,few,LG,fails}=globalThis.SC;const n=t=>nums(t).map(x=>x.v);
+a.deepEqual(n('बारह सौ आया'),[1200]);a.deepEqual(n('एक लाख बीस हज़ार'),[120000]);a.deepEqual(n('twenty five tablets, 1,200 and १२'),[25,1200,12]);a.deepEqual(n('दो दिन, फिर सात'),[2,7]);a.deepEqual(n('two hundred fifty'),[250]);
+const R=(o={},lx)=>Object.fromEntries(read(T.map(l=>o[l.id]!==undefined?{...l,t:o[l.id]}:l),lx).map(f=>[f.k,f]));
+let r=R();console.log(Object.values(r).map(f=>f.k+': '+(f.v||'-')+' <'+f.src+'>'+(f.fl?' !'+f.fl:'')).join('\n'));
+a.equal(r.vl.v,'1,200 copies/mL');a.equal(r.reg.v,'TLD');a.equal(r.miss.v,'4');a.deepEqual(r.miss.src,[3,4]);a.equal(r.why.v,'Travel for work');a.equal(r.left.v,'7');a.equal(r.left.alt,60);a.equal(r.adh.v,'');a.equal(r.cough.v,'No');a.equal(r.fever.v,'Not now. Had it for 2 days');a.equal(r.weight.v,'');a.equal(r.help.v,'One family member reminds');a.equal(r.plan.v,'Phone alarm, 9 pm');a.equal(r.next.v,'17 August');
+r=R({4:'पाँच छूट गईं। भूल गए थे।'});a.equal(r.miss.v,'5');a.equal(r.why.v,'Forgot');r=R({4:'एक भी नहीं।'});a.equal(r.miss.v,'0');
+r=R({8:'हाँ, खाँसी दस दिन से है।'});a.equal(r.cough.v,'Yes, for 10 days');a.equal(r.fever.v,'');
+r=R({4:'चार छूट गईं। उस दिन शराब पी थी, तीन पेग।'});a.equal(r.miss.v,'4');a.equal(r.why.v,'In the protected part');a.ok(!JSON.stringify(Object.values(r).map(f=>f.v)).includes('3'));
+r=R({6:'बारह।'});a.equal(r.left.v,'12');a.ok(!r.left.fl);r=R({2:'वही रात वाली गोली।'});a.equal(r.reg.v,'');r=R({2:'वही रात वाली गोली।'},[['रात वाली गोली','TLD']]);a.equal(r.reg.v,'TLD');
+r=R({13:'अगली मुलाक़ात इकतीस जून को।'});a.ok(r.next.fl);r=R({4:'Four missed. I was away for work.'});a.equal(r.miss.v,'4');a.equal(r.why.v,'Travel for work');
+r=R({4:'नहीं।'});a.equal(r.miss.v,'0');
+a.equal(few(3),'fewer than 5');a.equal(few(0),'0');a.equal(few(12),'12');a.deepEqual(LG.map(l=>fails(l).length),[0,0,0,1,3]);console.log('core ok');
