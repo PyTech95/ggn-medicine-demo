@@ -1,0 +1,4 @@
+const O=require('../public/core.js'),A=require('assert'),S=O.SEED;A.equal(O.dl(O.NOW),'Tuesday, February 9');A.equal(O.dl(O.DAYS[0]),'Thursday, May 27');A.equal(O.WD[O.wd('2027-05-31')],'Monday');
+A.deepEqual(O.count(['tom','tom','','bas']),{tom:8,bas:16});A.equal(O.total(O.count(['tom','tom','','bas'])),24);A.deepEqual(O.sum([{a:1},{a:2,b:3}]),{a:3,b:3});A.equal(O.cap(2027),4);A.equal(O.cap(2026),4);A.equal(O.cap(2025),2);A.equal(O.trucks(13),2);A.equal(O.need(1),1.2);
+A.equal(S.length,118);A.equal(new Set(S.map(x=>x.g)).size,118);A(S.every(x=>x.so<=O.cap(x.y)&&x.p.length===8));for(const d of O.DAYS)for(const h of O.HRS)A(O.left(S,d,h)>=0,d+h);
+const ok=S.filter(x=>x.ok);console.log('core ok',ok.length,'ordered',O.total(O.sum(ok.map(x=>O.count(x.p)))),'seedlings',S.reduce((a,x)=>a+x.so,0),'yards',O.DAYS.map(d=>O.HRS.map(h=>O.left(S,d,h))).join(' | '),O.AR.map(a=>S.filter(x=>x.a===a).length),S.filter(x=>x.y>=2026).length+' new')
