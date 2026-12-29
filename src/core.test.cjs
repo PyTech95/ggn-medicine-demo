@@ -1,0 +1,4 @@
+const O=require('../public/core.js'),A=require('assert');A.equal(O.wd(O.NOW),1);A.deepEqual(O.hire('2027-04-21','2027-04-24'),{o:'2027-04-19',k:'2027-04-26',w:1});A.deepEqual(O.hire('2027-04-19','2027-04-26'),{o:'2027-04-19',k:'2027-05-03',w:2});A.deepEqual(O.hire('2027-04-25','2027-04-25'),{o:'2027-04-19',k:'2027-04-26',w:1});
+A.deepEqual(O.cost(['gown12','great'],1),{f:40,t:40,dep:40});A.equal(O.cost(['gown12','great'],3).t,80);A.equal(O.cost(['mod66'],2).t,15);A.equal(O.gbp(10.5),'£10.50');
+A(O.clash('hussar','2027-03-15','2027-03-29',O.SEED));A(!O.clash('hussar','2027-03-22','2027-03-29',O.SEED));A(!O.clash('hussar','2027-03-01','2027-03-08',O.SEED));A.equal(O.next('hussar','2027-03-08',1,O.SEED),'2027-03-22');
+A(O.fits('gown12',38)&&O.fits('gown12',34)&&!O.fits('gown12',39)&&!O.fits('gown12',33)&&O.fits('dame',0));for(let c=32;c<=50;c++)console.log(c,O.C.filter(x=>O.fits(x.id,c)).length);A(O.SEED.every(b=>O.wd(b.o)===1&&O.wd(b.k)===1));console.log('core ok')
