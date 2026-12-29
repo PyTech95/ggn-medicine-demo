@@ -1,0 +1,35 @@
+To: secretary@hdbka.org.uk
+From: rajeev@pytechdigital.com
+Subject: Your 24 course places, as cells of a comb
+
+Dear Secretary, dear committee of HDBKA,
+
+Your beginners' course for spring 2027 is open for booking: 24 places, first come, first served, and each one starts with an email to your treasurer. We made a small working demo of another way.
+
+In the demo, each place is a cell of a comb. A visitor sees which cells are free and takes one. When the money arrives, the cell is closed with wax. There is also a page for swarm season: people compare a honey bee, a bumblebee and a wasp in 3D before they ring you.
+
+1. The demo:
+https://neighborhood-site-concept.onrender.com/comb/
+
+2. DEMO LOGIN, no password needed:
+https://neighborhood-site-concept.onrender.com/comb/login.html
+You can be the treasurer, the swarm coordinator or the course leader. All three are made up.
+
+A video of 35 seconds:
+https://neighborhood-site-concept.onrender.com/comb/demo.mp4
+
+Three pages to read:
+https://neighborhood-site-concept.onrender.com/comb/proposal.pdf
+
+Dates, fees and rules are from your website. The taken cells, the people and the swarms are examples. The pictures are our own 3D drawings, made with AI tools, so a beekeeper should check them.
+
+The real system would be fully customized for you, with strong security, and so easy to edit that a ten-year-old could change a date. We are PyTech Digital, 15 people in Gurugram, India. We have not built a system for beekeepers before, and we would like to learn how you work.
+
+Would you have 20 minutes for a call in January? Any evening that suits you is fine.
+
+Kind regards,
+Rajeev Kumar
+Founder and CEO, PyTech Digital Private Limited
+https://pytechdigital.com
+
+If this is not for you, a short "no, thank you" is enough, and we will not write again.

@@ -1,0 +1,5 @@
+require('../public/core.js');const L=HB,a=require('assert');
+a.equal(L.total(1),100);a.equal(L.total(0),133);a.equal(L.back('2027-01-28',1),133);a.equal(L.back('2027-01-28',1,false),100);a.equal(L.back('2027-01-28',0),100);a.equal(L.back('2027-01-29',1),100);a.equal(L.back('2027-03-31',1),100);a.equal(L.back('2027-04-01',1),0);
+L.DAYS.forEach((d,i)=>a.equal(L.D(d).getUTCDay(),i%2?3:6));a.equal(L.ROW.reduce((x,y)=>x+y),24);a.equal(new Set(L.B.map(b=>b.c)).size,L.B.length);const s=L.states(L.B);a.deepEqual([0,1,2].map(k=>s.filter(x=>x===k).length),[7,3,14]);
+a.deepEqual(L.B.filter(b=>L.late(b)).map(b=>b.n),['Tamsin']);a.equal(L.judge('honey','ball',5).y,1);a.equal(L.judge('honey','ball',11).y,2);a.equal(L.judge('honey','hole',5).y,0);a.equal(L.judge('wasp','ball',5).y,0);a.equal(L.judge('honey','',5),null);
+a.equal(L.near('Holmfirth')[0].n,'Joan');a.equal(L.near('Golcar')[0].n,'Rashid');a(!L.near('Slaithwaite').some(x=>x.n==='Petra'));a.equal(L.CREW.length,24);a.equal(L.SIZE.length,24);console.log('core ok')
