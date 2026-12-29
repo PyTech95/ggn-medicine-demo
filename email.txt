@@ -1,0 +1,37 @@
+To: secretary@lmmes.co.uk
+From: rajeev@pytechdigital.com
+Subject: Your booking form does not open, and an idea with balloons
+
+Dear Secretary, dear members of LMMES,
+
+First, something small that you can repair today: on your Bookings page, the link "Group Booking Application Form" leads to a page that is not found (we checked on 29 December). The health and safety form opens fine.
+
+We noticed it because we like the idea of a birthday on your trains, and we made a small working demo of an easier way to ask for one.
+
+In the demo, each child is a balloon on the train. A family adds balloons, sees how many adults must ride and what donation you ask for, and picks a free Tuesday or Saturday. Your programme for 2027 is already in it. The secretary still decides, and volunteers see which jobs are empty.
+
+1. The demo:
+https://neighborhood-site-concept.onrender.com/balloons/
+
+2. DEMO LOGIN, no password needed:
+https://neighborhood-site-concept.onrender.com/balloons/login.html
+You can be the secretary, a volunteer or the leader of the day. All three are made up.
+
+A video of 36 seconds:
+https://neighborhood-site-concept.onrender.com/balloons/demo.mp4
+
+Three pages to read:
+https://neighborhood-site-concept.onrender.com/balloons/proposal.pdf
+
+Rules, donations and dates are from your website. The people and requests are examples. The railway is our own 3D drawing, made with AI tools, and not a true picture of your site.
+
+The real system would be fully customized for you, with strong security, and so easy to edit that a ten-year-old could change a date. We are PyTech Digital, 15 people in Gurugram, India. We have not built a system for a miniature railway before, and we would like to learn how you work.
+
+Would you have 20 minutes for a call in January? Any evening that suits you is fine.
+
+Kind regards,
+Rajeev Kumar
+Founder and CEO, PyTech Digital Private Limited
+https://pytechdigital.com
+
+If this is not for you, a short "no, thank you" is enough, and we will not write again.
