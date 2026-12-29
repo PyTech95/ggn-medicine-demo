@@ -1,0 +1,17 @@
+/* The rules of the garden year. No page code here, so node can test it. */
+(g=>{const ms=d=>Date.parse(d+'T00:00:00Z'),wd=d=>new Date(ms(d)).getUTCDay(),dif=(a,b)=>Math.round((ms(b)-ms(a))/864e5),WD=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'],MO=['January','February','March','April','May','June','July','August','September','October','November','December'],ds=d=>`${MO[+d.slice(5,7)-1]} ${+d.slice(8)}`,dl=d=>`${WD[wd(d)]}, ${ds(d)}`;
+const NOW='2027-02-09',BY='2027-02-28',SOIL='2027-03-31',TIDY='2027-11-15',DAYS=['2027-05-27','2027-05-28','2027-05-29'],HRS=['9:00 AM','11:00 AM','1:00 PM','3:00 PM'],CAP=11,TRUCK=12;
+/* n: how many seedlings half a 4 by 8 foot bed holds (our example) */
+const C={tom:{n:'Tomatoes',q:4},pep:{n:'Peppers',q:9},egg:{n:'Eggplants',q:4},cuc:{n:'Cucumbers',q:6},zuc:{n:'Zucchini',q:2},kal:{n:'Kale',q:9},col:{n:'Collards',q:4},let:{n:'Lettuce',q:16},bas:{n:'Basil',q:16},mar:{n:'Marigolds',q:16}},KEYS=Object.keys(C);
+const count=p=>{const o={};p.forEach(k=>{if(k)o[k]=(o[k]||0)+C[k].q});return o},total=o=>Object.values(o).reduce((a,b)=>a+b,0),sum=l=>{const o={};l.forEach(x=>{for(const k in x)o[k]=(o[k]||0)+x[k]});return o};
+/* new gardens may ask for four cubic yards in each of the first two years; after that a top-off (two, our example) */
+const cap=y=>2027-y<2?4:2,trucks=y=>Math.ceil(y/TRUCK),need=b=>Math.round(b*32/27*10)/10;
+const AR=['East Side','West Side','North Buffalo','South Buffalo','Niagara Falls','Kenmore'];
+const code=n=>{const a='ACDEFGHJKLMNPQRTUVWXY34679';let x=(n*51749+90121)%456976,s='';for(let i=0;i<4;i++){s+=a[x%26];x=Math.floor(x/26)+7}return s};
+/* 118 made-up gardens */
+const SEED=(()=>{let s=21;const R=()=>(s=(s*16807)%2147483647)/2147483647,A='Blue Door,Tin Roof,Three Maple,Red Wagon,Corner Stoop,Lost Mitten,Brick Row,Copper Kettle,Long Porch,Night Owl,Good Neighbor,Milk Crate,Paper Kite,Two Chimney,Snow Shovel,Green Ladder,Old Trolley,Window Box,Quiet Alley,Rain Barrel'.split(','),B='Garden,Lot,Patch,Beds,Yard,Plot'.split(','),L='Alma,Bernard,Carmen,Dewey,Estelle,Farid,Gloria,Hank,Ines,Jerome,Khin,Lamar,Mercy,Nestor,Odessa,Pavel,Rosa,Samir,Thelma,Win'.split(','),o=[];for(let i=0;i<118;i++){const y=2027-Math.floor(R()*R()*24)-(i%9?1:0),b=2+Math.floor(R()*3),p=Array.from({length:8},(_,j)=>j<b*2&&R()<.93?KEYS[Math.floor(R()*10)]:''),k=R()<.62?1:0;o.push({c:'G'+String(i).padStart(3,'0'),g:`${A[i%20]} ${B[(i%20+Math.floor(i/20))%6]}`,h:L[(i*7+Math.floor(i/20))%20],a:AR[i%11===0?5:i%7===0?4:Math.floor(R()*4)],y:Math.max(1996,y),b,p,ok:k,s:k?[DAYS[i%3],HRS[Math.floor(i/3)%4]]:null,so:k&&R()<.7?1+Math.floor(R()*cap(y)):0,rm:0})}return o})();
+const left=(L,d,h)=>CAP-L.filter(x=>x.ok&&x.s&&x.s[0]===d&&x.s[1]===h).length;
+/* what a new garden sends in: a complete application has every part */
+const PARTS=['Letter of intent','Site and landowner','Two lead gardeners','Three more people','How the team works','Neighborhood support','Garden sketch','Plan for the season','Signed agreements'];
+const APPS=[{c:'N1',g:'Hop Scotch Garden',a:'East Side',m:[]},{c:'N2',g:'Loading Dock Beds',a:'West Side',m:[5,8]},{c:'N3',g:'Second Story Garden',a:'South Buffalo',m:[]},{c:'N4',g:'Lantern Yard',a:'Niagara Falls',m:[1]},{c:'N5',g:'Bus Stop Patch',a:'North Buffalo',m:[3,6,7]}];
+g.GG={wd,dif,ds,dl,WD,MO,NOW,BY,SOIL,TIDY,DAYS,HRS,CAP,C,KEYS,count,total,sum,cap,trucks,need,AR,code,SEED,left,PARTS,APPS};if(typeof module!=='undefined')module.exports=g.GG})(typeof window!=='undefined'?window:globalThis);
