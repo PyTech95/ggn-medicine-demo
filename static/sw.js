@@ -1,10 +1,10 @@
 /* Swansetu web app service worker: the app shell loads fast and opens offline; live data (/api) always comes from
    the network. Scope: /app */
-const CACHE = 'swansetu-app-v37';
-const SHELL = ['/app', '/static/style.css?v=37', '/static/js/core.js?v=37', '/static/js/charts.js?v=37',
-  '/static/js/patient.js?v=37', '/static/js/rider.js?v=37', '/static/js/lab.js?v=37', '/static/js/dist.js?v=37',
-  '/static/js/admin.js?v=37', '/static/js/support.js?v=37', '/static/js/health.js?v=37', '/static/js/v5.js?v=37', '/static/js/v6.js?v=37', '/static/js/v7.js?v=37', '/static/js/v8.js?v=37', '/static/js/v9.js?v=37', '/static/js/v10.js?v=37', '/static/vendor/leaflet/leaflet.js',
-  '/static/vendor/leaflet/leaflet.css', '/static/icon.svg', '/static/icon-512.png', '/static/brand/mark.svg?v=1',
+const CACHE = 'swansetu-app-v38';
+const SHELL = ['/app', '/static/style.css?v=38', '/static/js/icons.js?v=38', '/static/js/core.js?v=38', '/static/js/charts.js?v=38',
+  '/static/js/patient.js?v=38', '/static/js/rider.js?v=38', '/static/js/lab.js?v=38', '/static/js/dist.js?v=38',
+  '/static/js/admin.js?v=38', '/static/js/support.js?v=38', '/static/js/health.js?v=38', '/static/js/v5.js?v=38', '/static/js/v6.js?v=38', '/static/js/v7.js?v=38', '/static/js/v8.js?v=38', '/static/js/v9.js?v=38', '/static/js/v10.js?v=38', '/static/vendor/leaflet/leaflet.js',
+  '/static/vendor/leaflet/leaflet.css', '/static/fonts/inter-latin-wght-normal.woff2', '/static/fonts/inter-latin-ext-wght-normal.woff2', '/static/icon.svg', '/static/icon-512.png', '/static/brand/mark.svg?v=1',
   '/static/brand/logo-full.svg?v=1'];
 
 self.addEventListener('install', e => {

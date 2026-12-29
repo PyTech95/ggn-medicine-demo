@@ -2,8 +2,7 @@
 /* Rider app: territory collectors, logistics riders and van drivers */
 
 function riderNav(on) {
-  const a = (h, i, l, k) => `<a href="${h}" class="${k === on ? 'on' : ''}"><span class="i" aria-hidden="true">${i}</span>${l}</a>`;
-  return `<nav class="m-nav">${a('#/r', '☰', 'Jobs', 'jobs')}${a('#/r/visits', '⌖', 'Visits', 'visits')}${a('#/r/earnings', '₹', 'Earnings', 'earn')}${a('#/r/help', '?', 'Help', 'help')}${APP || !(S.cfg && S.cfg.demo) ? '' : '<a href="#/"><span class="i">⇄</span>Demo</a>'}</nav>`;
+  return tabBar([['#/r', 'jobs', 'Jobs', 'jobs'], ['#/r/visits', 'visits', 'Visits', 'visits'], ['#/r/earnings', 'earn', 'Earnings', 'earn'], ['#/r/help', 'help', 'Help', 'help'], ...(APP || !(S.cfg && S.cfg.demo) ? [] : [['#/', 'swap', 'Demo', 'demo']])], on);
 }
 const sosBtn = '<button class="sos" onclick="sos()">SOS</button>';
 function jobLine(j) {
@@ -25,7 +24,7 @@ async function riderHome() {
     const bl = $('.bell'); if (bl) { const x = $('b', bl); if (x) x.remove(); if (d.unread) bl.insertAdjacentHTML('beforeend', `<b>${d.unread}</b>`); }
     setHtml($('#rh'), `<div class="card rider-card"><div class="row"><div><b>${esc(r.name)}</b><div class="small">${esc(S.user.title)} · ${esc(r.vehicle)} ${esc(r.vehicle_no || '')}</div>
         <div class="small">${r.pay_type === 'freelancer' ? `₹${r.rate}/km + ₹${r.per_job}/job` : `Salary + ₹${r.rate}/km`}</div></div><span class="rate">★ ${r.rating}</span></div>
-       <div class="seg mt" role="group" aria-label="Duty status">${seg}</div>${r.stale ? '<div class="small mt">⚠ No location update sent recently. Toggle duty to refresh.</div>' : ''}</div>
+       <div class="seg mt" role="group" aria-label="Duty status">${seg}</div>${r.stale ? '<div class="small mt">No location update sent recently. Toggle duty to refresh.</div>' : ''}</div>
       ${t ? `<div class="card terr" style="--tc:${esc(t.color)}"><div class="row"><div><div class="tiny muted">Your territory</div><b>${esc(t.id)} · ${esc(t.name)}</b></div><span class="pill teal">${t.zones.length} zones</span></div>
         <div class="zchips">${t.zones.map(z => `<span>${esc(z.id)} ${esc(z.name.split(' · ')[0])}</span>`).join('')}</div>
         <div class="tiny muted mt">Jobs in your territory come to you first. When you are busy they go to ${t.neighbours.length ? 'the neighbouring territories ' + esc(t.neighbours.join(', ')) : 'nearby riders'}.</div></div>` : ''}
@@ -254,7 +253,7 @@ async function deliver(id) {
 async function callPatient(id, which) {
   const r = await act(() => api('POST', '/api/calls/connect', { booking_id: id, target: which === 'call_alt' ? 'alt' : 'main' }));
   if (!r) return;
-  modal(`<div class="center"><div class="mk av big">☎</div>
+  modal(`<div class="center"><div class="mk av big">${icon('phone')}</div>
     <h3>Calling the ${which === 'call_main' ? 'main' : 'alternate'} number…</h3><p class="small muted">Masked call; numbers stay private.${r.live ? ' Your phone rings first.' : ' Demo: pick the result.'}</p>
     <div class="col mt"><button class="btn green" id="cy">Patient confirmed availability</button><button class="btn ghost" id="cn">No answer</button></div></div>`);
   $('#cy').onclick = async () => { closeModal(); await jobAct(id, { action: which, result: 'confirmed' }); };

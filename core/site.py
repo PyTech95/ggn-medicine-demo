@@ -167,14 +167,14 @@ def page(req, title, desc, body, path="/", jsonld=None, active="", noindex=False
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/static/icon-512.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="preload" href="/static/fonts/bricolage-grotesque-latin-opsz-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/static/site.css?v=6">{lds}{LEAFLET_CSS if leaflet else ''}
+<link rel="stylesheet" href="/static/site.css?v=7">{lds}{LEAFLET_CSS if leaflet else ''}
 <script>if(location.hash.indexOf('#/')===0)location.replace('/app'+location.search+location.hash);</script>
 </head><body{f' class="{body_class}"' if body_class else ''}>{demo}
 <header class="top"><div class="wrap row">
 <a class="brand" href="/" aria-label="{E(B['name'])} home">{LOGO}<span class="vh">{E(B['name'])}</span></a>
 <nav class="nav" id="nav">{nav}<a class="nav-login" href="/app#/login">Log in</a></nav>
 <div class="top-cta"><a class="login" href="/app#/login">Log in</a><a class="btn ghost su-btn" href="/signup">Sign up</a><a class="btn book-btn" href="/app#/p/book">Book a test</a>
-<button class="menu" aria-label="Menu" aria-expanded="false" onclick="toggleNav(this)">Menu</button></div>
+<button class="menu" aria-label="Menu" aria-expanded="false" onclick="toggleNav(this)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>Menu</button></div>
 </div></header>
 <main id="main">{body}</main>
 <footer class="foot"><div class="wrap fgrid">
@@ -190,7 +190,7 @@ def page(req, title, desc, body, path="/", jsonld=None, active="", noindex=False
 <a href="/delete-account">Delete your account</a></div>
 </div><div class="wrap fine">© {year} {E(B['company'])}. Tests are done by independent partner laboratories; reports are
 issued by the lab. {E(B['name'])} does not give medical advice.</div></footer>
-{LEAFLET_JS if leaflet else ''}<script src="/static/site.js?v=6" defer></script>{scripts}</body></html>""")
+{LEAFLET_JS if leaflet else ''}<script src="/static/site.js?v=7" defer></script>{scripts}</body></html>""")
 
 
 def tube_chips(keys):
@@ -303,7 +303,7 @@ and distributors with each other. Everyone sees their own screens after logging 
 
     # ---- the two services, with the real app screens
     def phone(src, alt):
-        return (f'<figure class="phone"><img src="/static/site/{src}?v=1" alt="{E(alt)}" width="390" height="844" '
+        return (f'<figure class="phone"><img src="/static/site/{src}?v=2" alt="{E(alt)}" width="390" height="844" '
                 f'loading="lazy"></figure>')
     services = f"""<section class="svc2"><div class="wrap">
 <article class="svc-row"><div class="svc-copy"><h2>Home sample collection</h2>

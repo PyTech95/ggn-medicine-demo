@@ -64,7 +64,7 @@ function adminLive() {
   $('#adm').innerHTML = `<div class="d-head"><div><h1>Live operations · ${esc(BRAND().city)}</h1><div class="muted" id="aupd">Updated every few seconds</div></div>
       <div class="row gap"><label class="row gap small"><input type="checkbox" id="showz" checked onchange="S.fitted.amap=true"> Territories on map</label><button class="btn ghost" onclick="summary()">Daily summary</button></div></div>
     <div class="kpis" id="akpi"></div><div id="asum"></div>
-    <div class="grid2"><div class="panel"><div class="ph">Riders, bookings and labs<span class="tiny muted legend-inline"><i style="background:#15936B"></i>free <i style="background:#0E5E6F"></i>busy <i style="background:#B7791F"></i>break <i style="background:#C2410C"></i>no update · L lab · ⌂ patient · W warehouse</span></div><div id="amap" class="map tall flat"></div></div>
+    <div class="grid2"><div class="panel"><div class="ph">Riders, bookings and labs<span class="tiny muted legend-inline"><i style="background:#15936B"></i>free <i style="background:#0E5E6F"></i>busy <i style="background:#B7791F"></i>break <i style="background:#C2410C"></i>no update · L lab · house: patient · W warehouse</span></div><div id="amap" class="map tall flat"></div></div>
     <div class="panel"><div class="ph">Alerts for action<span class="pill amber" id="acount">0</span></div><div id="aalerts" class="alerts"></div></div></div>
     <div class="panel mt"><div class="ph">Territories today</div><div id="aterr" class="terr-strip"></div></div>
     <div class="panel mt"><div class="ph">Active right now<a class="btn sm plain" href="#/admin/bookings">All bookings</a></div><div class="scroll-x" id="aact"></div></div>`;
@@ -146,7 +146,7 @@ async function adminCancel(id) {
 async function summary() {
   const s = await act(() => api('GET', '/api/admin/summary'));
   if (!s || !$('#asum')) return;
-  $('#asum').innerHTML = `<div class="card mb"><div class="row"><b>Daily summary · ${esc(s.generated)}</b><button class="btn sm plain" onclick="speak()">▶ Listen</button></div><p class="small mt" id="sumtxt">${esc(s.text)}</p>
+  $('#asum').innerHTML = `<div class="card mb"><div class="row"><b>Daily summary · ${esc(s.generated)}</b><button class="btn sm plain" onclick="speak()">${icon('play')} Listen</button></div><p class="small mt" id="sumtxt">${esc(s.text)}</p>
     <div class="tiny muted">Written only from recorded facts. It can also go out every evening as an SMS or WhatsApp message to the owners.</div></div>`;
 }
 function speak() { try { const u = new SpeechSynthesisUtterance($('#sumtxt').textContent); u.lang = 'en-IN'; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) { toast('Voice not supported in this browser', 'err'); } }
@@ -310,7 +310,7 @@ async function adminRiders() {
           <td class="small">${Object.keys(r.docs || {}).length ? `<button class="btn sm plain" onclick="docsModal(${jsArg(r.name)}, ${jsArg(r.docs)})">${Object.keys(r.docs).length} verified</button>` : '—'}</td>
           <td class="nowrap">${isSuper() ? `<button class="btn sm ghost" onclick="riderModal(${jsArg({ id: r.id, name: r.name, phone: r.phone, email: r.email, skill: r.skill, vehicle: r.vehicle, vehicle_no: r.vehicle_no, pay_type: r.pay_type, rate: r.rate, per_job: r.per_job, territory_id: r.territory_id, can_deliver: r.can_deliver })})">Edit</button> ${r.user_id ? `<button class="btn sm plain" onclick="riderPw(${r.user_id})">${r.has_pw ? 'New password' : 'Make password'}</button> ` : ''}<button class="btn sm plain" onclick="riderActive(${r.id},false)">Deactivate</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
         <div class="pb tiny muted">“Last update” older than 5 minutes is shown as a fact, not as negligence: network, phone battery settings or a device problem can cause it.</div></div>
-      ${d.inactive.length ? `<div class="panel mt"><div class="ph">Deactivated</div><div class="pb">${d.inactive.map(r => `<span class="chip">${esc(r.name)}<small>${esc(SKILL[r.skill])}</small>${isSuper() ? `<button class="x" title="Reactivate" onclick="riderActive(${r.id},true)">↺</button>` : ''}</span>`).join('')}</div></div>` : ''}`;
+      ${d.inactive.length ? `<div class="panel mt"><div class="ph">Deactivated</div><div class="pb">${d.inactive.map(r => `<span class="chip">${esc(r.name)}<small>${esc(SKILL[r.skill])}</small>${isSuper() ? `<button class="x" title="Reactivate" onclick="riderActive(${r.id},true)">${icon('refresh')}</button>` : ''}</span>`).join('')}</div></div>` : ''}`;
   };
   await load();
   every(8000, load);

@@ -123,16 +123,16 @@ async function accountMenu() {
   el.classList.remove('small', 'muted');
   el.innerHTML = `<div class="acc-who"><b>${esc(u.name)}</b><span>${esc(me ? me.kind + (me.name && me.name !== u.name ? ' · ' + me.name : '') : (u.title || ''))} · ${esc(u.phone || u.email || '')}</span></div>
     ${patient ? `<nav class="acc-list">
-      <a href="#/p/wallet" onclick="closeModal()"><b>Wallet and refer a friend</b><span>Your code, invite on WhatsApp, credit history</span></a>
-      <a href="#/p/health" onclick="closeModal()"><b>My health and reports</b><span>Reports, trends, family members</span></a>
-      <a href="#/p/meds" onclick="closeModal()"><b>Medicine orders</b><span>Prices from shops, chat and call the shop</span></a>
-      <a href="#/p/help" onclick="closeModal()"><b>Help and support</b><span>Questions, tickets, call us</span></a></nav>` : ''}
+      <a href="#/p/wallet" onclick="closeModal()">${icon('wallet')}<b>Wallet and refer a friend</b><span>Your code, invite on WhatsApp, credit history</span></a>
+      <a href="#/p/health" onclick="closeModal()">${icon('health')}<b>My health and reports</b><span>Reports, trends, family members</span></a>
+      <a href="#/p/meds" onclick="closeModal()">${icon('meds')}<b>Medicine orders</b><span>Prices from shops, chat and call the shop</span></a>
+      <a href="#/p/help" onclick="closeModal()">${icon('help')}<b>Help and support</b><span>Questions, tickets, call us</span></a></nav>` : ''}
     ${pr && (others.length || pr.can_add_patient) ? `<div class="sec">Switch profile</div><nav class="acc-list">
-      ${others.map(p => `<button type="button" onclick="switchTo(${p.id})"><b>${esc(p.kind)}</b><span>${esc(p.name)}</span></button>`).join('')}
-      ${pr.can_add_patient ? `<button type="button" onclick="becomePatient()"><b>Use as a patient</b><span>Book tests and order medicines for yourself and family, on this number</span></button>` : ''}</nav>` : ''}
+      ${others.map(p => `<button type="button" onclick="switchTo(${p.id})">${icon('swap')}<b>${esc(p.kind)}</b><span>${esc(p.name)}</span></button>`).join('')}
+      ${pr.can_add_patient ? `<button type="button" onclick="becomePatient()">${icon('user')}<b>Use as a patient</b><span>Book tests and order medicines for yourself and family, on this number</span></button>` : ''}</nav>` : ''}
     <div class="sec">Your account</div><nav class="acc-list">
-      ${patient ? '<button type="button" onclick="profileModal()"><b>Name and email</b><span>Login codes and reports go to your email</span></button>' : '<button type="button" onclick="passwordModal()"><b>Password</b><span>Change the password you log in with</span></button>'}
-      <a href="/privacy" target="_blank" rel="noopener"><b>Privacy policy</b><span>How we use your data</span></a></nav>
+      ${patient ? `<button type="button" onclick="profileModal()">${icon('user')}<b>Name and email</b><span>Login codes and reports go to your email</span></button>` : `<button type="button" onclick="passwordModal()">${icon('key')}<b>Password</b><span>Change the password you log in with</span></button>`}
+      <a href="/privacy" target="_blank" rel="noopener">${icon('lock')}<b>Privacy policy</b><span>How we use your data</span></a></nav>
     <div class="row gap mt"><button class="btn ghost grow" onclick="logout()">Log out</button>${patient ? '<button class="btn plain red-t" onclick="deleteAccountModal()">Delete account</button>' : ''}</div>`;
 }
 async function switchTo(id) {

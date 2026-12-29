@@ -5,7 +5,7 @@
 
 /* ------------------------------------------------------------ shared screen frame */
 function authFrame(title, sub, body, opts = {}) {
-  $('#app').innerHTML = `<div class="m-wrap"><div class="m-shell" style="background:#fff"><div class="app-hero ${opts.rider ? 'rider' : ''} ${opts.small ? 'small' : ''}">${LOGO_FULL}<h1 class="${title ? '' : 'vh'}">${esc(title || BRAND().name)}</h1>${sub ? `<p>${sub}</p>` : ''}</div>
+  $('#app').innerHTML = `<div class="m-wrap"><div class="m-shell auth"><div class="app-hero ${opts.rider ? 'rider' : ''} ${opts.small ? 'small' : ''}">${LOGO_FULL}<h1 class="${title ? '' : 'vh'}">${esc(title || BRAND().name)}</h1>${sub ? `<p>${sub}</p>` : ''}</div>
     <div class="m-body">${body}
       <p class="tiny muted center mt"><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/delete-account">Delete account</a>${APP ? '' : ` · <a href="/">${esc(BRAND().name)} website</a>`}</p></div></div></div>`;
 }
@@ -47,11 +47,11 @@ const DEMO_PICK = ['9810000001', '9810000014', '9810000018', '9810000202', '9810
 
 /* ------------------------------------------------------------ sign up: choose who you are */
 const SIGNUP_ROLES = [
-  ['patient', 'Patient', 'Lab tests at home and medicines for you and your family', '🧑'],
-  ['diag', 'Diagnostic lab or clinic', 'Home-collection bookings, clinic pickups, reports', '🧪'],
-  ['shop', 'Medical shop', 'Prescription orders from your area, bulk buying', '℞'],
-  ['distributor', 'Distributor', 'Supply clinics, hospitals and medical shops', '📦'],
-  ['rider', 'Rider or sample collector', 'Jobs in your own area, paid every week', '🛵'],
+  ['patient', 'Patient', 'Lab tests at home and medicines for you and your family', 'user'],
+  ['diag', 'Diagnostic lab or clinic', 'Home-collection bookings, clinic pickups, reports', 'tests'],
+  ['shop', 'Medical shop', 'Prescription orders from your area, bulk buying', 'store'],
+  ['distributor', 'Distributor', 'Supply clinics, hospitals and medical shops', 'boxes'],
+  ['rider', 'Rider or sample collector', 'Jobs in your own area, paid every week', 'bike'],
 ];
 async function signupPage(role) {
   if (S.user) { location.hash = HOME[S.user.role]; return; }
@@ -60,7 +60,7 @@ async function signupPage(role) {
   if (role === 'patient') return patientSignup();
   if (['diag', 'lab', 'clinic', 'shop', 'distributor'].includes(role)) return partnerSignup(role);
   authFrame('Sign up', 'Who are you signing up as?',
-    `<div class="col doors">${SIGNUP_ROLES.map(([k, t, s, i]) => `<a class="card bcard door" href="#/signup/${k}"><span class="ic" aria-hidden="true">${i}</span><div class="grow"><b>${esc(t)}</b><div class="small muted">${esc(s)}</div></div><span aria-hidden="true">›</span></a>`).join('')}</div>
+    `<div class="col doors">${SIGNUP_ROLES.map(([k, t, s, i]) => `<a class="card bcard door" href="#/signup/${k}"><span class="ic">${icon(i, 'duo')}</span><div class="grow"><b>${esc(t)}</b><div class="small muted">${esc(s)}</div></div>${icon('right')}</a>`).join('')}</div>
      <p class="small center mt">Already have an account? <a href="#/login">Log in</a></p>
      <a class="btn plain block" href="#/">Back</a>`);
 }
@@ -100,7 +100,7 @@ function partnerSignup(role) {
 }
 function renderPLoc() {
   const el = $('#ploc'); if (!el) return;
-  el.innerHTML = S.pLoc ? `<div class="row"><div class="grow">📍 Location taken from this phone<div class="tiny muted">${S.pLoc.lat.toFixed(5)}, ${S.pLoc.lng.toFixed(5)}</div></div><button type="button" class="btn sm ghost" onclick="S.pLoc=null;renderPLoc()">Change</button></div><p class="tiny muted mb0">Sign up while you are at the business, so riders find the right place.</p>`
+  el.innerHTML = S.pLoc ? `<div class="row"><div class="grow">${icon('visits')} Location taken from this phone<div class="tiny muted">${S.pLoc.lat.toFixed(5)}, ${S.pLoc.lng.toFixed(5)}</div></div><button type="button" class="btn sm ghost" onclick="S.pLoc=null;renderPLoc()">Change</button></div><p class="tiny muted mb0">Sign up while you are at the business, so riders find the right place.</p>`
     : `<button type="button" class="btn sm" onclick="pUseLoc()">Use my current location</button>
        <label class="f" for="pmap">or paste a Google Maps link to the place</label><input class="in" id="pmap" placeholder="https://maps.app.goo.gl/… or 28.45, 77.06">`;
 }

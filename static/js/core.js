@@ -7,7 +7,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 // Any value as an argument of an inline handler in a double-quoted attribute: onclick="fn(${jsArg(name)})".
 // Names with apostrophes or quotes (Dr. Reddy's, 10's) must not break the button.
 const jsArg = v => esc(JSON.stringify(v === undefined ? null : v));
-const rupee = n => '₹' + Math.round(Number(n || 0)).toLocaleString('en-IN');
+const rupee = n => { const v = Math.round(Number(n || 0)); return (v < 0 ? '−₹' : '₹') + Math.abs(v).toLocaleString('en-IN'); };
 const TZ = { timeZone: 'Asia/Kolkata' };
 const fmtTime = ts => ts ? new Date(ts * 1000).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', ...TZ }) : '';
 const fmtDT = ts => ts ? new Date(ts * 1000).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', ...TZ }) : '';
@@ -202,8 +202,11 @@ function mkMap(id, center = GGN, zoom = 12) {
   S.maps[id] = m; S.layers[id] = L.layerGroup().addTo(m);
   return m;
 }
-const dotIcon = (color, label = '', ring) => L.divIcon({ className: '', html: `<div class="mk${ring ? ' ring' : ''}" style="background:${color}">${esc(label)}</div>`, iconSize: [24, 24], iconAnchor: [12, 12] });
-const pinIcon = (color, txt = '') => L.divIcon({ className: '', html: `<div class="pin" style="--c:${color}"><span>${esc(txt)}</span></div>`, iconSize: [30, 40], iconAnchor: [15, 36] });
+// labels that stand for a thing are drawn as icons, letters stay letters
+const GLYPH = { '⌂': 'home', '⬇': 'package', '🏍': 'bike' };
+const mkLabel = t => GLYPH[t] ? icon(GLYPH[t]) : esc(t);
+const dotIcon = (color, label = '', ring) => L.divIcon({ className: '', html: `<div class="mk${ring ? ' ring' : ''}" style="background:${color}">${mkLabel(label)}</div>`, iconSize: [24, 24], iconAnchor: [12, 12] });
+const pinIcon = (color, txt = '') => L.divIcon({ className: '', html: `<div class="pin" style="--c:${color}"><span>${mkLabel(txt)}</span></div>`, iconSize: [30, 40], iconAnchor: [15, 36] });
 function drawMap(id, items, line, opts = {}) {
   const m = S.maps[id]; const g = S.layers[id];
   if (!m || !g) return;
@@ -272,7 +275,7 @@ async function openInbox() {
   if (d.unread) api('POST', '/api/notifications/read').catch(() => {});
   $$('.bell b').forEach(b => b.remove());
 }
-const bell = n => `<button class="icon-btn bell" title="Notifications" aria-label="Notifications" onclick="openInbox()">🔔${n ? `<b>${n > 9 ? '9+' : n}</b>` : ''}</button>`;
+const bell = n => `<button class="hbtn bell" title="Notifications" aria-label="Notifications" onclick="openInbox()">${icon('bell')}${n ? `<b>${n > 9 ? '9+' : n}</b>` : ''}</button>`;
 
 /* ------------------------------------------------------------ shells */
 function sideGuide(role) {
@@ -292,20 +295,66 @@ function sideGuide(role) {
   <p class="tiny muted mt">Each tab keeps its own login, so you can run every role side by side.</p></div>
   <div class="side-card tiny muted">Demo data only. Payments and calls are simulated; SMS is dummy; emails appear in Admin → Settings → Email.</div>`;
 }
+const avatarBtn = () => `<button class="ava" title="Account" aria-label="Account" onclick="accountMenu()">${esc(initials(S.user ? S.user.name : ''))}</button>`;
+// a page opened from another page (a booking, a job, a report, the wallet) has a way back; the tabs do not need one
+const backTo = () => { const m = location.hash.match(/^#\/(p|r)\/(b|j|r|v|tests|wallet)\b/); return m ? '#/' + m[1] : ''; };
 function mobileShell(title, sub, body, opts = {}) {
-  return `<div class="m-wrap"><div class="m-shell">
-    <header class="m-top"><div class="row"><div class="brand-s">${LOGO}<div><div class="t">${esc(title)}</div><div class="s">${esc(sub || '')}</div></div></div>
-    <div class="row gap">${opts.right || ''}${opts.noBell ? '' : bell(opts.unread || 0)}<button class="icon-btn" title="Account" onclick="accountMenu()">Account</button></div></div>${opts.extra || ''}</header>
+  const back = backTo(), home = !back && /^#\/(p|r)$/.test(location.hash.replace(/#reports$/, ''));
+  return `<div class="m-wrap"><div class="m-shell${home ? ' is-home' : ''}">
+    <header class="m-top"><div class="row"><div class="brand-s">${back ? `<a class="hbtn back" href="${back}" aria-label="Back">${icon('left')}</a>` : home ? LOGO : ''}<div class="ttl"><div class="t">${esc(title)}</div><div class="s">${esc(sub || '')}</div></div></div>
+    <div class="row gap hacts">${opts.right || ''}${opts.noBell ? '' : bell(opts.unread || 0)}${avatarBtn()}</div></div>${opts.extra || ''}</header>
     <main class="m-body">${body}</main>${opts.nav || ''}</div>
     ${S.cfg && S.cfg.demo && !APP ? `<aside class="m-side">${sideGuide(opts.role)}</aside>` : ''}</div>`;
 }
-function deskShell(base, title, tabs, active, body) {
-  return `<div class="d-wrap"><aside class="d-side"><div class="d-brand">${LOGO}<div><b>${esc(BRAND().name)}</b><span>${esc(title)}</span></div></div>
-    <nav>${tabs.map(([k, l]) => `<a href="#/${base}${k ? '/' + k : ''}" class="${k === active ? 'on' : ''}">${esc(l)}</a>`).join('')}</nav>
-    <div class="d-user"><div><b>${esc(S.user.name)}</b>${S.user.staff_role ? `<div class="tiny">${esc({ super: 'Super Admin', ops: 'Operations', finance: 'Finance' }[S.user.staff_role] || '')}</div>` : ''}</div>
-    <div class="row gap start">${bell(0)}<button class="btn sm ghost" onclick="logout()">Log out</button><button class="btn sm plain" onclick="passwordModal()">Password</button>${S.user.role !== 'admin' ? '<button class="btn sm plain" onclick="accountMenu()">Switch profile</button>' : ''}</div>${S.cfg && S.cfg.demo ? '<a href="#/">Demo home</a>' : ''}</div></aside>
-    <main class="d-main" id="dmain">${body}</main></div>`;
+// bottom tabs of the patient and rider apps: [href, icon, label, key]
+const tabBar = (items, on) => `<nav class="m-nav" aria-label="Main">${items.map(([h, i, l, k]) => `<a href="${h}"${k === on ? ' class="on" aria-current="page"' : ''}><span class="i">${icon(i, k === on ? 'duo' : '')}</span><span class="l">${esc(l)}</span></a>`).join('')}</nav>`;
+/* Panels (lab, clinic, shop, distributor, admin): a side menu on a computer; on a phone a top bar, four tabs and "More",
+   which opens the same menu. Per tab: icon, and the short name used in the phone's tab bar. */
+const TAB_UI = {
+  lab: { quick: ['samples', 'receive', 'pickups', 'statement'], samples: ['tests', 'Samples'], receive: ['receive', 'Receive'], pickups: ['bike', 'Pickup'], tests: ['list'], statement: ['statement', 'Settlement'], labels: ['labels'], clinics: ['hospital'], plan: ['plan'], support: ['help'] },
+  clinic: { quick: ['', 'history', 'plan', 'support'], '': ['send', 'Send'], history: ['history', 'Pickups'], plan: ['plan', 'Plan'], support: ['help', 'Support'] },
+  dist: { quick: ['', 'meds', 'b2b', 'orders', 'new'], '': ['dash', 'Dashboard'], meds: ['meds', 'Patients'], b2b: ['cart', 'Shops'], orders: ['truck', 'Deliveries'], new: ['new', 'New order'], recipients: ['partners'], products: ['boxes'], statement: ['statement'], plan: ['plan'], support: ['help'] },
+  admin: { quick: ['live', 'bookings', 'meds', 'riders'], live: ['live', 'Live'], zones: ['zones'], bookings: ['bookings', 'Bookings'], meds: ['meds', 'Medicines'], riders: ['bike', 'Riders'], field: ['field'], partners: ['partners'], signups: ['signup'], support: ['help'], consults: ['doctor'],
+    finance: ['earn'], plans: ['plan'], coupons: ['coupon'], analytics: ['chart'], insights: ['idea'], staff: ['shield'], hr: ['payroll'], website: ['web'], settings: ['settings'],
+    groups: [['Operations', ['live', 'zones', 'bookings', 'meds', 'riders', 'field']], ['Partners', ['partners', 'signups', 'plans']], ['Customers', ['support', 'consults', 'coupons']], ['Money and reports', ['finance', 'analytics', 'insights']], ['Company', ['staff', 'hr', 'website', 'settings']]] },
+};
+function sideMenu(open) {
+  const w = $('.d-wrap'); if (!w) return;
+  w.classList.toggle('side-open', open);
+  const m = $('.d-more'); if (m) m.setAttribute('aria-expanded', String(open));
+  const f = open ? $('.d-side .sclose') : m; if (f) f.focus();
 }
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('.d-wrap.side-open')) sideMenu(false); });
+function deskShell(base, title, tabs, active, body) {
+  const ui = TAB_UI[base] || {}, by = Object.fromEntries(tabs), ic = k => (ui[k] || ['dots'])[0];
+  const href = k => `#/${base}${k ? '/' + k : ''}`;
+  const link = k => `<a href="${href(k)}"${k === active ? ' class="on" aria-current="page" onclick="sideMenu(false)"' : ''}>${icon(ic(k))}<span>${esc(by[k])}</span></a>`;
+  const grouped = (ui.groups || []).map(([g, ks]) => [g, ks.filter(k => k in by)]).filter(([, ks]) => ks.length);
+  const quick = (ui.quick || []).filter(k => k in by).slice(0, 4);
+  const role = S.user.staff_role ? { super: 'Super Admin', ops: 'Operations', finance: 'Finance' }[S.user.staff_role] || '' : title;
+  setTimeout(() => { const a = $('.d-side nav a.on'); if (a && innerWidth > 960) a.scrollIntoView({ block: 'nearest' }); });
+  return `<div class="d-wrap"><header class="d-top"><div class="brand-s">${LOGO}<div class="ttl"><div class="t">${esc(BRAND().name)}</div><div class="s">${esc(title)}</div></div></div>
+      <div class="row gap hacts">${bell(0)}${avatarBtn()}</div></header>
+    <div class="d-scrim" onclick="sideMenu(false)"></div>
+    <aside class="d-side"><div class="d-brand">${LOGO}<div><b>${esc(BRAND().name)}</b><span>${esc(title)}</span></div><button class="hbtn sclose" aria-label="Close menu" onclick="sideMenu(false)">${icon('x')}</button></div>
+    <nav aria-label="Main">${grouped.length ? grouped.map(([g, ks]) => `<div class="ng">${esc(g)}</div>${ks.map(link).join('')}`).join('') : tabs.map(([k]) => link(k)).join('')}</nav>
+    <div class="d-user"><div class="who"><span class="ava" aria-hidden="true">${esc(initials(S.user.name))}</span><div class="ttl"><b>${esc(S.user.name)}</b><span>${esc(role)}</span></div>${bell(0)}</div>
+      <div class="ulinks"><button onclick="passwordModal()">${icon('key')}Password</button>${S.user.role !== 'admin' ? `<button onclick="accountMenu()">${icon('swap')}Switch profile</button>` : ''}<button onclick="logout()">${icon('logout')}Log out</button>${S.cfg && S.cfg.demo ? `<a href="#/">${icon('home')}Demo home</a>` : ''}</div></div></aside>
+    <main class="d-main" id="dmain">${body}</main>
+    <nav class="m-nav d-tabs" aria-label="Quick tabs">${quick.map(k => `<a href="${href(k)}"${k === active ? ' class="on" aria-current="page"' : ''}><span class="i">${icon(ic(k), k === active ? 'duo' : '')}</span><span class="l">${esc((ui[k] || [])[1] || by[k])}</span></a>`).join('')}
+      <button class="d-more${quick.includes(active) ? '' : ' on'}" aria-expanded="false" onclick="sideMenu(true)"><span class="i">${icon('menu')}</span><span class="l">More</span></button></nav></div>`;
+}
+/* Tables become cards on a phone (style.css): each cell carries its column's name. Runs before the browser paints. */
+function labelTables() {
+  $$('table.tbl').forEach(t => {
+    const h = [...t.querySelectorAll('thead th')].map(x => x.textContent.trim());
+    if (!h.length) return;
+    t.classList.add('cards');
+    t.classList.toggle('none', !t.querySelector('tbody tr'));
+    t.querySelectorAll('tbody tr').forEach(r => { let i = 0; [...r.children].forEach(c => { if (c.dataset.l === undefined) { c.dataset.l = c.colSpan > 1 ? '' : h[i] || ''; if (c.colSpan > 1) c.classList.add('full'); } i += c.colSpan; }); });
+  });
+}
+new MutationObserver(labelTables).observe(document.body, { childList: true, subtree: true });
 function refreshBell() {
   api('GET', '/api/notifications').then(d => { $$('.bell').forEach(b => { const x = $('b', b); if (x) x.remove(); if (d.unread) b.insertAdjacentHTML('beforeend', `<b>${d.unread > 9 ? '9+' : d.unread}</b>`); }); }).catch(() => {});
 }
@@ -406,7 +455,7 @@ async function appLogin() {
   const demos = all ? pick.map(p => acc.find(a => a.phone === p)).filter(Boolean)
     : rider ? acc.filter(a => a.role === 'rider') : acc.filter(a => a.role === 'patient');
   const roleLabel = u => ({ patient: 'Patient', rider: (u.title || 'Rider') + (u.territory_id ? ' · ' + u.territory_id : ''), lab: 'Lab', distributor: u.title || 'Distributor', admin: 'Admin' })[u.role] || u.role;
-  $('#app').innerHTML = `<div class="m-wrap"><div class="m-shell" style="background:#fff">
+  $('#app').innerHTML = `<div class="m-wrap"><div class="m-shell auth">
     <div class="app-hero ${rider ? 'rider' : ''}">${LOGO_FULL}<h1 class="${rider ? '' : 'vh'}">${esc(B.name)}${rider ? ' Rider' : ''}</h1>
       <p>${rider ? 'Jobs, pickups, deliveries and handovers for the field team.' : all ? 'Home sample collection and medicines in ' + esc(B.city) + '. Patients, riders and partners log in here.' : 'Home sample collection in ' + esc(B.city) + ', booked in a minute.'}</p></div>
     <div class="m-body">
@@ -474,7 +523,7 @@ async function verifyOtp(ident, name, signupEmail) {
 /* public rider application */
 function joinRider() {
   const B = BRAND();
-  $('#app').innerHTML = `<div class="m-wrap"><div class="m-shell" style="background:#fff"><div class="app-hero rider">${LOGO_FULL}<h1>Ride with ${esc(B.name)}</h1><p>Steady work in your own area of ${esc(B.city)}, paid per km and per job, every week.</p></div>
+  $('#app').innerHTML = `<div class="m-wrap"><div class="m-shell auth"><div class="app-hero rider">${LOGO_FULL}<h1>Ride with ${esc(B.name)}</h1><p>Steady work in your own area of ${esc(B.city)}, paid per km and per job, every week.</p></div>
     <div class="m-body"><form id="jf" onsubmit="event.preventDefault();sendApplication()">
       <label class="f" for="jn">Full name</label><input class="in" id="jn" name="name" required autocomplete="name">
       <label class="f" for="jp">Mobile number</label><input class="in" id="jp" name="phone" inputmode="numeric" maxlength="10" required>

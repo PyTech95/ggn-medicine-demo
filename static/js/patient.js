@@ -2,8 +2,7 @@
 /* Patient app */
 
 function patientNav(on) {
-  const a = (h, i, l, k) => `<a href="${h}" class="${k === on ? 'on' : ''}"><span class="i" aria-hidden="true">${i}</span>${l}</a>`;
-  return `<nav class="m-nav">${a('#/p', '⌂', 'Home', 'home')}${a('#/p/book', '+', 'Book', 'book')}${a('#/p/health', '♥', 'Health', 'health')}${a('#/p/meds', '℞', 'Medicines', 'meds')}${a('#/p/help', '?', 'Help', 'help')}</nav>`;
+  return tabBar([['#/p', 'home', 'Home', 'home'], ['#/p/book', 'book', 'Book', 'book'], ['#/p/health', 'health', 'Health', 'health'], ['#/p/meds', 'meds', 'Medicines', 'meds'], ['#/p/help', 'help', 'Help', 'help']], on);
 }
 function bookingCard(b) {
   return `<a class="card bcard" href="#/p/b/${b.id}"><div class="row"><b>${esc(b.code)}</b>${pill(b.status)}</div>
@@ -23,11 +22,11 @@ async function patientHome() {
     const past = d.bookings.filter(b => ['DELIVERED', 'CANCELLED', 'SAMPLE_REJECTED'].includes(b.status));
     const covered = S.cfg ? S.cfg.zones.filter(z => z.active).length : '';
     $('#ph').innerHTML = `
-      <div class="grid-2 big-tiles"><a class="card bcard tile big" href="#/p/tests"><span class="ic" aria-hidden="true">🧪</span><b>Tests</b><span class="tiny muted">${active.length ? active.length + ' active · ' : ''}Book a home collection, see every test</span></a>
-        <a class="card bcard tile big" href="#/p/meds"><span class="ic" aria-hidden="true">℞</span><b>Medicines</b><span class="tiny muted">Upload a prescription, nearby shops with discounts</span></a></div>
-      <a class="btn green block mt" href="#/p/book">Book a home collection</a>
-      <div class="grid-2 mt"><a class="card bcard tile" href="#/p/health"><span class="ic" aria-hidden="true">♥</span><b>My health</b><span class="tiny muted">Smart reports, trends, BP and sugar</span></a>
-        <a class="card bcard tile" href="#/p/wallet"><span class="ic" aria-hidden="true">₹</span><b>Wallet ${rupee(d.wallet || 0)}</b><span class="tiny muted">Refer a friend: you both get ${rupee(S.cfg.settings.referral_reward || 0)}</span></a></div>
+      <div class="grid-2 big-tiles"><a class="card bcard tile big" href="#/p/tests"><span class="ic t-lab">${icon('tests', 'duo')}</span><b>Tests</b><span class="tiny muted">${active.length ? active.length + ' active · ' : ''}Book a home collection, see every test</span></a>
+        <a class="card bcard tile big" href="#/p/meds"><span class="ic t-med">${icon('meds', 'duo')}</span><b>Medicines</b><span class="tiny muted">Upload a prescription, nearby shops with discounts</span></a></div>
+      <a class="btn green block mt big-btn" href="#/p/book">${icon('book')}Book a home collection</a>
+      <div class="grid-2 mt"><a class="card bcard tile" href="#/p/health"><span class="ic t-heart">${icon('health', 'duo')}</span><b>My health</b><span class="tiny muted">Smart reports, trends, BP and sugar</span></a>
+        <a class="card bcard tile" href="#/p/wallet"><span class="ic t-wal">${icon('wallet', 'duo')}</span><b>Wallet ${rupee(d.wallet || 0)}</b><span class="tiny muted">Refer a friend: you both get ${rupee(S.cfg.settings.referral_reward || 0)}</span></a></div>
       ${referCard(d.ref)}
       ${(d.retests || []).map(r => `<a class="card bcard warn" href="#/p/health?m=${r.member_id}"><b>${esc(r.patient_name.split(' ')[0])}’s ${esc(r.label)} ${r.days_left <= 0 ? 'is due' : 'is due in ' + r.days_left + ' days'}</b><div class="small">Last tested ${fmtDate(r.last)} · ${esc(r.reason)}. Tap to book.</div></a>`).join('')}
       ${(d.consults || []).map(c => `<a class="card bcard hl" href="${c.booking_id ? '#/p/r/' + c.booking_id : '#/p/health'}"><b>${c.status === 'scheduled' ? 'Doctor call on ' + fmtDT(c.slot_ts) : 'Doctor call requested'}</b><div class="small">${c.status === 'scheduled' ? esc(c.doctor) + ' will call ' + esc(c.phone) : 'We will confirm a time (' + esc(c.pref) + ')'} · ${esc(c.patient_name)}</div></a>`).join('')}
@@ -596,7 +595,7 @@ async function rescheduleModal(id, zone, recollect) {
 async function maskedCall(bid, name, target = 'main') {
   const r = await act(() => api('POST', '/api/calls/connect', { booking_id: bid, target }));
   if (!r) return;
-  modal(`<div class="center"><div class="mk av big">☎</div>
+  modal(`<div class="center"><div class="mk av big">${icon('phone')}</div>
     <h3>${r.live ? 'Connecting you to ' : 'Calling '}${esc(name)}…</h3><p class="small muted">${r.live ? 'Your phone will ring first. The call goes through a masked line: neither side sees the other’s number.' : 'Connected through a masked line. Neither side sees the other’s personal number.'}</p>
     ${r.live ? '' : '<div class="demo-help">Demo: no real call is placed.</div>'}<button class="btn red block mt" onclick="closeModal()">${r.live ? 'Close' : 'End call'}</button></div>`);
 }

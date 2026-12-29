@@ -60,7 +60,7 @@ async function patientHealth(mid) {
   $('#hh').innerHTML = `
     <div class="mchips">${d.members.map(x => `<a class="chip ${x.id === m.id ? 'on' : ''}" href="#/p/health?m=${x.id}">${esc(x.name.split(' ')[0])}<small>${esc(x.relation)}</small></a>`).join('')}</div>
     ${rts.map(r => `<div class="card warn"><div class="row"><div><b>${esc(r.label)} ${r.days_left <= 0 ? 'is due' : 'due in ' + r.days_left + ' days'}</b><div class="small">Last tested ${fmtDate(r.last)} · ${esc(r.reason)}</div></div></div>
-      ${r.test_id ? `<a class="btn amber block mt" href="#/p/book?test=${r.test_id}">Book ${esc(r.test)} at home</a>` : ''}</div>`).join('')}
+      ${r.test_id ? `<a class="btn ghost block mt" href="#/p/book?test=${r.test_id}">Book ${esc(r.test)} at home</a>` : ''}</div>`).join('')}
     ${others.length ? `<div class="card small">Also due: ${others.map(r => `<a href="#/p/health?m=${r.member_id}">${esc(r.patient_name.split(' ')[0])}’s ${esc(r.label)}</a>`).join(', ')}</div>` : ''}
     <div class="sec">Latest results · ${esc(m.name)}</div>
     ${d.latest.length ? `<div class="sumchips"><span class="pill green">${ok.length} in range</span>${out.length ? `<span class="pill amber">${out.length} to discuss with a doctor</span>` : ''}</div>
@@ -87,7 +87,7 @@ function drawVitals() {
     if (r.v1 > meta.high || (meta.two && r.v2 > meta.high2)) return meta.warn_high != null ? 'borderline' : 'high';
     if (r.v1 < meta.low || (meta.two && r.v2 < meta.low2)) return 'low'; return 'normal'; };
   trendChart($('#vchart'), rows.map(r => ({ value: r.v1, value2: meta.two ? r.v2 : null, flag: fl(r), label: dLabel(r.ts, spanLong(rows)) })), { low: meta.low, high: meta.high, low2: meta.low2, high2: meta.high2, unit: meta.unit, dp: k === 'weight' ? 1 : 0, title: meta.name });
-  $('#vlist').innerHTML = rows.length ? `<table class="mini mt">${rows.slice(-5).reverse().map(r => `<tr><td>${fmtDT(r.ts)}${r.note ? `<div class="tiny muted">${esc(r.note)}</div>` : ''}</td><td class="r"><b>${fmtV(r.v1, k === 'weight' ? 1 : 0)}${meta.two ? '/' + fmtV(r.v2, 0) : ''}</b> <span class="tiny muted">${esc(meta.unit)}</span> ${flagPill(fl(r))}</td><td class="r"><button class="btn sm plain" aria-label="Delete reading" onclick="delVital(${r.id})">✕</button></td></tr>`).join('')}</table>`
+  $('#vlist').innerHTML = rows.length ? `<table class="mini mt">${rows.slice(-5).reverse().map(r => `<tr><td>${fmtDT(r.ts)}${r.note ? `<div class="tiny muted">${esc(r.note)}</div>` : ''}</td><td class="r"><b>${fmtV(r.v1, k === 'weight' ? 1 : 0)}${meta.two ? '/' + fmtV(r.v2, 0) : ''}</b> <span class="tiny muted">${esc(meta.unit)}</span> ${flagPill(fl(r))}</td><td class="r"><button class="btn sm plain" aria-label="Delete reading" onclick="delVital(${r.id})">${icon('x')}</button></td></tr>`).join('')}</table>`
     + (meta.two ? '<div class="tiny muted">Solid line: top number (systolic). Dashed: bottom number (diastolic).</div>' : '') : '';
 }
 function vitalModal(mid) {

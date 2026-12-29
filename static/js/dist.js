@@ -10,7 +10,7 @@ async function distPage(tab = '') {
   refreshBell();
   const load = async () => { const d = await api('GET', '/api/dist/home').catch(() => null); if (d) S.dist = d; return d; };
   if (!tab) {
-    $('#dst').innerHTML = `<div id="dkpi"></div><div class="grid2"><div class="panel"><div class="ph">Live deliveries<span class="tiny muted">W warehouse · ⬇ customer · rider dots move live</span></div><div id="dmap" class="map tall flat"></div></div>
+    $('#dst').innerHTML = `<div id="dkpi"></div><div class="grid2"><div class="panel"><div class="ph">Live deliveries<span class="tiny muted">W warehouse · box: customer · rider dots move live</span></div><div id="dmap" class="map tall flat"></div></div>
       <div class="panel"><div class="ph">Needs your attention</div><div id="datt" class="pb"></div></div></div><div class="panel mt"><div class="ph">Today’s orders<a class="btn sm" href="#/dist/new">New order</a></div><div class="scroll-x" id="dtoday"></div></div>`;
     mkMap('dmap');
     every(3500, async () => {
@@ -220,7 +220,7 @@ function quoteModal(id) {
   const line = (i, k) => `<div class="qrow" data-k="${k}"><input class="in" list="qprods" placeholder="Medicine" value="${esc(i.orig ? i.orig.name : i.name)}" aria-label="Medicine">
     <input class="in" placeholder="Pack" value="${esc(i.pack || '')}" aria-label="Pack"><input class="in" type="number" min="1" value="${i.qty}" aria-label="Quantity">
     <input class="in" type="number" min="0" step="0.5" placeholder="₹ each" value="${i.orig ? i.orig.price : i.price}" aria-label="Price each"><label class="tiny"><input type="checkbox" ${i.cold ? 'checked' : ''}> Cold</label>
-    <button class="btn sm plain" onclick="this.parentNode.remove();quoteTotal()" aria-label="Remove">✕</button>
+    <button class="btn sm plain" onclick="this.parentNode.remove();quoteTotal()" aria-label="Remove">${icon('x')}</button>
     <div class="qalt"><span class="tiny muted">Cheaper same-salt substitute (optional)</span><input class="in" placeholder="e.g. Telmisartan 40 mg · generic" value="${esc(i.alt ? i.alt.name : i.orig ? i.name : '')}" aria-label="Substitute name"><input class="in" type="number" min="0" step="0.5" placeholder="₹ each" value="${i.alt ? i.alt.price : i.orig ? i.price : ''}" aria-label="Substitute price each"></div></div>`;
   modal(`<div class="row"><h3>Quote for ${esc(o.code)}</h3><button class="btn sm plain" onclick="closeModal()">Close</button></div>
     <div class="small">${esc(o.patient_name)} · ${esc(o.addr || o.sector || '')}</div>

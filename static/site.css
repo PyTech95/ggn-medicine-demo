@@ -66,7 +66,7 @@ p { margin: 0 0 1em; }
     padding: 10px 16px 18px; border-bottom: 1px solid var(--line); margin: 0; }
   .nav.open { display: flex; }
   .nav a { padding: 12px; }
-  .menu { display: inline-flex; min-height: 44px; padding: 0 14px; border: 1.5px solid var(--line); background: #fff;
+  .menu { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 14px; border: 1.5px solid var(--line); background: #fff;
     border-radius: 10px; font: 700 .95rem var(--text); color: var(--ink); cursor: pointer; }
   .top-cta .login { display: none; }
 }
@@ -450,7 +450,7 @@ p { margin: 0 0 1em; }
   .nodes::before { content: ''; position: absolute; left: 10px; top: 10px; bottom: 10px; width: 4px; border-radius: 2px; background: var(--line); }
   .nodes::after { content: ''; position: absolute; left: 10px; top: 10px; width: 4px; height: calc((100% - 20px) * var(--p, 0)); border-radius: 2px; background: var(--mari); }
   .node { padding: 8px 0 18px; position: relative; }
-  .node .dot { top: 10px; left: -35px; margin: 0; }
+  .node .dot { top: 10px; left: -33px; margin: 0; z-index: 1; }
 }
 
 /* two services with the real app screens */
@@ -520,3 +520,13 @@ p { margin: 0 0 1em; }
 .join .jform label { font-weight: 700; margin-top: 10px; }
 .join .jform input { min-height: 48px; border: 1.5px solid var(--line); border-radius: 12px; padding: 0 12px; font: inherit; }
 .join .jform .btn { margin-top: 14px; align-self: flex-start; }
+
+.menu svg { width: 18px; height: 18px; flex: none; }
+/* the line starts and ends inside the first and last ring, and passes behind every ring */
+@media (max-width: 900px) { .nodes::before, .nodes::after { z-index: 0; } .bridge { padding: 56px 0 40px; } .bridge-line { margin-top: 28px; } }
+.sample-note { display: inline-block; margin-bottom: 14px; }
+.foot .brand { background: #fff; border-radius: 14px; padding: 8px 14px; } .foot .brand .logo-full { height: 56px; }
+@media (max-width: 920px) {
+  .top .wrap { min-height: 64px; } .top .brand .logo-full { height: 50px; } .nav { top: 100%; }
+  .hx-in { padding-bottom: 132px; }
+}
