@@ -1,0 +1,38 @@
+To: jbeck@arnoldmo.org
+From: rajeev@pytechdigital.com
+Subject: Website Redevelopment RFP: a working concept for Arnold, and two questions
+
+Dear Ms. Beck,
+
+Your RFP for the new city website asks for task-oriented navigation, strong search and a system your staff can run without a developer. We built a working concept for Arnold, so you can try these ideas instead of reading about them.
+
+1. The website, with your real services:
+https://neighborhood-site-concept.onrender.com/arnold/
+Search "missed trash" and it finds the next pickup day. Enter the size of a shed and it says whether a permit is needed.
+
+2. DEMO LOGIN, no password needed:
+https://neighborhood-site-concept.onrender.com/arnold/login.html
+Choose editor, publisher or service manager. You can edit a page, approve it, publish an alert or answer a resident's report.
+
+A video of 45 seconds, without sound:
+https://neighborhood-site-concept.onrender.com/arnold/demo.mp4
+
+Three pages that match the concept to your RFP:
+https://neighborhood-site-concept.onrender.com/arnold/proposal.pdf
+
+We have two questions:
+1. May a company outside the United States take part?
+2. Which systems for permits, payments and recreation must the new site connect to?
+
+We are PyTech Digital, 15 people in Gurugram, India, and I would like to be open about one thing: we have not built a city website before, and your RFP asks for three municipal projects. If that rules us out, one line is enough. If it does not, please judge us by the concept.
+
+City facts in it come from arnoldmo.org, read on December 30. People, requests and alerts are sample data, and the photographs are AI-made. It is not an official site.
+
+The real website would be fully customized for Arnold, with strong security, and so easy to edit that a ten-year-old could change a page.
+
+Would a 20-minute call in January be possible, if your rules allow it?
+
+Kind regards,
+Rajeev Kumar
+Founder and CEO, PyTech Digital Private Limited
+https://pytechdigital.com
