@@ -1,0 +1,34 @@
+"""City of Arnold note, no price in it."""
+src=open('/tmp/p15/p.py').read();ns={};exec(src[:src.index("nb=")],ns)
+a,tb=ns['a'],ns['tb'];U='https://neighborhood-site-concept.onrender.com/arnold/';P='/home/user/ar/public/'
+CSS=ns['CSS'].replace('Bri','Rs').replace('/home/user/ff/public/bg.woff2',P+'ps.woff2').replace('/home/user/ff/public/art/hero.webp','desk.jpg').replace('200 800','200 800').replace('#10262b','#14211f').replace('#f5b83d','#ffd166').replace('#6d858c','#5c706b').replace('#c3d3d6','#d5dedb')
+F="@font-face{font-family:Rp;font-weight:400 900;src:url("+P+"ps.woff2)}.g4 img{aspect-ratio:39/60;object-fit:cover;object-position:top}body{font-family:Rp!important}h1,h2,h3{font-family:Rp,sans-serif!important;font-weight:700!important;letter-spacing:-.02em}.top img{border:0;aspect-ratio:1366/640;object-fit:cover;object-position:top}.top{margin:0 0 12pt}h1.t{color:#123f3a;font-size:27pt;line-height:1.08;margin-bottom:8pt}"
+nb='style="break-before:page;margin-top:0"'
+H=f'''<!doctype html><html lang="en-US"><head><meta charset="utf-8"><title>What do you need to do? A first note from PyTech Digital</title><style>@page{{size:A4}}{CSS}{F}</style></head><body>
+<h1 class="t">What do you need to do?</h1><p class="by">For the City of Arnold, Missouri. RFP: Municipal Website Redesign and Redevelopment, a first note with a working concept<br><b>PyTech Digital Private Limited</b>, December 2026</p><figure class="top"><img src="desk.jpg"></figure>
+<p>Dear Ms. Beck, dear City of Arnold team,</p>
+<p>People come to a city website with one question: when is my trash picked up, do I need a permit, who plows my street? Your RFP asks for task-oriented navigation, and we took that word for word. In our working concept the first page asks “What do you need to do?”. People type it in their own words. The answer comes first, and the menu is no longer a puzzle.</p>
+<div class="lk"><div><b>1. The website</b>{a(U,U[8:])}<br>Ask about snow, and watch the plow come.</div><div class="hi"><b>2. DEMO LOGIN: three people</b>{a(U+'login.html',U[8:]+'login.html')}<br>No password. Writing, approving, alerts.</div></div>
+<p>A {a(U+'demo.mp4','video of 41 seconds')} shows it from start to end.</p>
+<h3>Who we are</h3><p>PyTech Digital, since 2022, in Gurugram, India: 15 people, among them 3 designers, 5 developers and 3 testers. Our own staff does the work. Rajeev Kumar leads the project and answers your messages. Raj: design. Priya: development. Dheeraj: testing. All work is remote.</p>
+<h2 {nb}>What you ask for, and where to see it</h2>
+{tb(('In your RFP','In the concept'),[
+('<b>Task-oriented navigation, robust search</b>','One question box. “My garbige is still here” finds the trash answer, typing error included'),
+('<b>Useful on every device</b>','The same page on a phone, a tablet and a desktop. We tested four widths'),
+('<b>Permissions, approval, scheduling</b>','Wes writes. Only Cleo can publish: now, or tomorrow at 8 a.m. She sees old and new side by side'),
+('<b>Audit log, broken-link tools</b>','Each step has a name and a time. A link that goes nowhere stops the text before it goes out'),
+('<b>ADA, WCAG 2.2 Level AA</b>','Every page passed the automatic checks we ran. A text check also names hard words, long sentences and “click here”. Tests with real people come on top'),
+('<b>Emergency alerts</b>','Two taps, and the snow alert is on every page'),
+('<b>Online forms</b>','A report from a resident goes to Al, who gives it to an office and closes it'),
+('<b>A site that gets better</b>','Wes sees what people asked and did not find, with the number of times')],('32%','68%'))}
+<div class="g4"><figure><img src="m1.jpg"><figcaption>One question</figcaption></figure><figure><img src="m2.jpg"><figcaption>A clear answer</figcaption></figure><figure><img src="m3.jpg"><figcaption>Wes: easy to read</figcaption></figure><figure><img src="m4.jpg"><figcaption>Al: alerts, reports</figcaption></figure></div>
+<h3>Tools</h3><p>React for the pages, SQL for the content. If you want an app later, React Native uses the same data. Everything is fully customized for you, and a text is so easy to change that a ten-year-old could do it. The city owns the content, the domain, the code and every account, and can export all of it.</p>
+<h2 {nb}>How we would work with you</h2>
+{tb(('When','What happens','What we need from you'),[('<b>Month 1</b>','We read the whole present site, make a list of every page and file, and hear what people call City Hall about','Calls with the offices, and the questions the front desk hears most'),('<b>Month 2</b>','Design and the first 20 answers, tried by residents on their own phones','A yes to each answer from the office that knows it'),('<b>Month 3</b>','Council records, calendar, forms, and the links to payment, permits, maps and recreation','The names of the systems you use today'),('<b>Month 4</b>','Moving the content, with redirects from old addresses. Training for each role','Two people who will write, one who approves'),('<b>Month 5</b>','A test site for everybody, then launch day, then we stay close','The date that suits you')],('15%','52%','33%'))}
+<h3>Our questions</h3><ul><li>Which systems for permits, payments and recreation must the new site connect to? We saw links to MyGov and to an online payment page.</li><li>May a company outside the United States take part? The RFP does not say. We would be glad to know before we write the full proposal.</li></ul>
+<h3>Experience, honestly</h3><p>11 apps on Google Play, 7 on the App Store and 20 websites: {a('https://pytechdigital.com/work','pytechdigital.com/work')}. We have not built a city website before. Your RFP asks for three municipal projects, and it gives preference to firms that have them. We cannot show them, so we made this instead. If that rules us out, please tell us in one line.</p>
+<h3>Privacy and security</h3><p>Each person signs in with a second step, and sees only their own part. Every change is recorded, and copies are made daily. Nobody can honestly promise a site that is never attacked, so we would agree with you on how fast we react.</p>
+<h3>What you should know</h3>
+<ul><li>Phone numbers, fees, hours and rules are from arnoldmo.org, read on December 30, 2026, partly in stored copies. Please correct us where something has changed.</li><li>People, requests, drafts and alerts in the demo are made up. The town is our own drawing, made with AI tools, and not your real buildings.</li><li>This note is not the full proposal, and there is no price in it. We would like to talk first.</li></ul>
+<h3>Next step</h3><p>20 minutes on a call, in your hours. Rajeev Kumar, Founder and CEO, rajeev@pytechdigital.com, +91 97116 23561. Mudit Square, 24, Institutional Area, Sector 32, Gurugram 122001, India.</p></body></html>'''
+open('/tmp/f/pdf/p.html','w').write(H)

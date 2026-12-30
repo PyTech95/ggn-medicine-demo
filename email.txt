@@ -1,0 +1,39 @@
+To: jbeck@arnoldmo.org
+From: rajeev@pytechdigital.com
+Subject: Website Redevelopment RFP: a working demo, and two questions
+
+Dear Ms. Beck,
+
+Your RFP for the new city website asks for task-oriented navigation. We took that word for word and built a small working demo for Arnold. The first page asks one thing: "What do you need to do?"
+
+People type it in their own words. "My trash was not picked up" gives the phone number and the next pickup day. "Build a shed" tells them if they need a permit. Ask about snow, and a plow drives through the little town.
+
+1. The demo:
+https://neighborhood-site-concept.onrender.com/arnold/
+
+2. DEMO LOGIN, no password needed:
+https://neighborhood-site-concept.onrender.com/arnold/login.html
+You can be the person who writes an answer, the one who approves it, or the one who puts a snow alert on every page. All three are made up.
+
+A video of 41 seconds, without sound:
+https://neighborhood-site-concept.onrender.com/arnold/demo.mp4
+
+Three pages to read:
+https://neighborhood-site-concept.onrender.com/arnold/proposal.pdf
+
+We have two questions about the RFP:
+1. May a company outside the United States take part?
+2. Which systems for permits, payments and recreation must the new site connect to?
+
+To be open with you: we are PyTech Digital, 15 people in Gurugram, India, and we have not built a city website before. The RFP asks for three municipal projects, and we cannot show them. If that rules us out, one line is enough. If it does not, please judge us by the demo.
+
+Phone numbers, fees and rules in the demo are from arnoldmo.org, read on December 30. People, requests and alerts are made up. The town is our own drawing, made with AI tools. It is not an official site.
+
+The real one would be fully customized for Arnold, with strong security, and so easy to edit that a ten-year-old could change a text.
+
+Would 20 minutes on a call be possible in January, if your rules allow it before the deadline?
+
+Kind regards,
+Rajeev Kumar
+Founder and CEO, PyTech Digital Private Limited
+https://pytechdigital.com
