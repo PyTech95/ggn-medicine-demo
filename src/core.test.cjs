@@ -1,0 +1,9 @@
+require('/home/user/gs/public/core.js');const a=require('assert'),G=globalThis.GS,{D,eth,line,total,wage,tax}=G;
+a.deepEqual(eth(D(2027,1,4)),{y:2019,m:4,d:26});a.deepEqual(eth(D(2026,9,11)),{y:2019,m:1,d:1});a.deepEqual(eth(D(2027,9,12)),{y:2020,m:1,d:1});a.deepEqual(eth(D(2027,9,11)),{y:2019,m:13,d:6});a.deepEqual(eth(D(2025,9,11)),{y:2018,m:1,d:1});
+let l=line('banner',{l:3,w:1.5,q:2,m:'banner'});a.equal(l.m,9);a.equal(l.amt,4050);a.ok(line('banner',{l:0,w:1,q:1}).err);a.ok(line('banner',{l:2,w:1,q:1.5}).err);
+a.equal(line('tee',{s:'L',q:9}).amt,3960);a.equal(line('tee',{s:'L',q:10}).amt,4180);a.equal(line('tee',{s:'L',q:50}).u,374);a.equal(line('print',{t:'cards',q:200,g:300,sd:2}).amt,2340);a.ok(line('print',{t:'cards',q:150,g:300,sd:2}).err);a.equal(line('photo',{t:'wedding',q:1,on:'2027-01-09',at:'09:00'}).dep,8400);a.ok(line('photo',{t:'wedding',q:1,on:'2027-01-01',at:'09:00'}).err);
+a.deepEqual(total([l],{urg:1,del:1,vat:1}),{sub:4050,urg:810,del:150,net:5010,vat:751.5,tot:5761.5});a.equal(total([l]).vat,0);
+a.equal(tax(2000),0);a.equal(tax(4000),300);a.equal(tax(7000),900);a.equal(tax(10000),1650);a.equal(tax(14000),2850);a.equal(tax(20000),4950);a.deepEqual(wage(10000),{g:10000,t:1650,p:700,e:1100,net:7650});
+const S=G.all();a.equal(G.next(S.ord),'G-1314');a.ok(new Set(S.ord.map(o=>o.id)).size===S.ord.length);a.ok(S.ord.every(o=>!o.ln.some(x=>x.err)&&Number.isFinite(o.tot)));
+const s2=G.take(S.stk,'b1',[l]);a.equal(s2.b1.banner,203);a.equal(S.stk.b1.banner,212);a.equal(G.short(S.stk,'b2',[line('banner',{l:10,w:5,q:1})])[0].h,48);a.ok(/Only 48/.test(G.shift(S.stk,'b2','b1','banner',49)));const m=G.moved(S.stk,'b1','b2','banner',20);a.equal(m.b1.banner+m.b2.banner,260);
+const c=G.coll(S.ord,D(2026,12,1),G.TODAY);for(const b of G.BK)a.equal(c[b].tot,G.r2(c[b].cash+c[b].tele+c[b].bank));console.log(S.ord.length,c,G.debt(S.ord).b,G.debt(S.ord).rate,G.debt(S.ord).L.length,G.low(S.stk).length,G.bonus(S.ord,'Hana Bekele'),'ok');
