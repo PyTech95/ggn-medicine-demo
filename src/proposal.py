@@ -1,0 +1,33 @@
+"""Ice Out note, no price of ours in it."""
+src=open('/tmp/p15/p.py').read();ns={};exec(src[:src.index("nb=")],ns)
+a,tb=ns['a'],ns['tb'];U='https://neighborhood-site-concept.onrender.com/iceout/';P='/home/user/jp/public/'
+CSS=ns['CSS'].replace('Bri','Rs').replace('/home/user/ff/public/bg.woff2',P+'on.woff2').replace('/home/user/ff/public/art/hero.webp','desk.jpg').replace('200 800','200 800').replace('#10262b','#12262c').replace('#f5b83d','#ffb84d').replace('#6d858c','#5f8089').replace('#c3d3d6','#d3dfe0')
+F="@font-face{font-family:Rp;font-weight:200 800;src:url("+P+"on.woff2)}.g4 img{aspect-ratio:39/60;object-fit:cover;object-position:top}body{font-family:Rp!important}h1,h2,h3{font-family:Rp,sans-serif!important;font-weight:700!important;letter-spacing:-.02em}.top img{border:0;aspect-ratio:1366/628;object-fit:cover;object-position:top}.top{margin:0 0 12pt}h1.t{color:#12262c;font-size:27pt;line-height:1.08;margin-bottom:8pt}"
+nb='style="break-before:page;margin-top:0"'
+H=f'''<!doctype html><html lang="en-US"><head><meta charset="utf-8"><title>When will the ice go out? A first note from PyTech Digital</title><style>@page{{size:A4}}{CSS}{F}</style></head><body>
+<h1 class="t">When will the ice go out?</h1><p class="by">For the Joe’s Pond Association and its Ice Out committee: a first note, with a working concept<br><b>PyTech Digital Private Limited</b>, December 2026</p><figure class="top"><img src="desk.jpg"></figure>
+<p>Dear Joe Hebert, dear Ice Out committee,</p>
+<p>More than 16,000 guesses came in last spring. In 2025 nearly half were sold online, so thousands more came on paper, and volunteers typed them into a database. Your newsletter asks for new volunteers. We thought: what if those evenings became shorter? So we built a small working concept. The block, the clock and the dollar stay exactly as they are.</p>
+<div class="lk"><div><b>1. The contest</b>{a(U,U[8:])}<br>Move the day and the hour. Then let the ice go.</div><div class="hi"><b>2. DEMO LOGIN: three people</b>{a(U+'login.html',U[8:]+'login.html')}<br>No password. Paper tickets, the clock, the money.</div></div>
+<p>A {a(U+'demo.mp4','video of 41 seconds')} shows it from start to end.</p>
+<h3>Who we are</h3><p>PyTech Digital, since 2022, in Gurugram, India: 15 people, among them 3 designers, 5 developers and 3 testers. Our own staff does the work. Rajeev Kumar leads the project and answers your messages. Raj: design. Priya: development. Dheeraj: testing. All work is remote.</p>
+<h2 {nb}>What could get easier, and where to see it</h2>
+{tb(('Today','In the concept'),[
+('<b>Paper tickets are typed in by hand</b>','Type 420 and 420p. The page reads “Tuesday, April 20, 4:20 p.m.” before it saves. The name stays for the next ticket'),
+('<b>Some tickets are unclear</b>','“6:15”, but morning or evening? April 31? No phone number? The page asks at once, and the ticket goes on a list of people to call'),
+('<b>The closest guess must be found</b>','Enter the minute on the clock. The closest of 16,000 example tickets are there at once. We tried your 2026 result: guesses of 6:20 and 6:22 share when the clock says 6:21'),
+('<b>If the equipment fails, the committee decides</b>','One choice at the clock, and it is written next to the result'),
+('<b>Online tickets come in tens</b>','Any number, on a phone. The day slider shows your 39 past springs'),
+('<b>Tickets in shops in several towns</b>','Tickets and dollars for each place, side by side. A difference of three dollars is marked'),
+('<b>Half for the winner, half for the association</b>','Costs come off first, then the halves. A tie is divided')],('36%','64%'))}
+<div class="g4"><figure><img src="m1.jpg"><figcaption>The guess, on a phone</figcaption></figure><figure><img src="m2.jpg"><figcaption>Ruth types from paper</figcaption></figure><figure><img src="m3.jpg"><figcaption>Who won?</figcaption></figure><figure><img src="m4.jpg"><figcaption>Tickets and dollars</figcaption></figure></div>
+<h3>Tools</h3><p>React for the pages, SQL for the tickets. If you want an app later, React Native uses the same data. Everything is fully customized for you. A text or a date is so easy to change that a ten-year-old could do it. The association owns the code, the tickets and every account. Your website can stay as it is, with one link to the contest.</p>
+<h2 {nb}>How we would work with you</h2>
+{tb(('When','What happens','What we need from you'),[('<b>Week 1</b>','We listen: how does a paper ticket travel from the shop to the database today?','One call with the people who type, and ten old tickets without names'),('<b>Weeks 2 and 3</b>','The typing page, first of all. Your volunteers try it with real handwriting','Two people, one hour'),('<b>Week 4</b>','The clock, the closest tickets and the money. We test with the result of 2026','Your list of 2026, if you like'),('<b>Later</b>','The public guess page, and online tickets in any number','A decision on how tickets are sold online')],('18%','50%','32%'))}
+<p>Tickets for 2027 are on sale until April 1. The safe way is to use only the typing page this spring, next to your present database, and the rest for 2028. If both lists name the same winner, you can trust the new one.</p>
+<h3>Experience</h3><p>11 apps on Google Play, 7 on the App Store and 20 websites: {a('https://pytechdigital.com/work','pytechdigital.com/work')}. We have not built an ice out contest before. The concept is our example: please judge us by it.</p>
+<h3>Privacy and security</h3><p>The public sees a first name and a town, nothing more. Phone numbers are only for the committee, and every change to a ticket is recorded. Nobody can honestly promise a site that is never attacked, so there are daily copies, and a printed list for the day the clock stops.</p>
+<h3>What you should know</h3>
+<ul><li>The 39 dates and times, the price, the rules and the places are from joespondvermont.com. Ticket numbers are from your newsletters of 2025 and 2026. We read all of it in December 2026.</li><li>All 16,000 tickets, names, phone numbers and sums in the demo are made up. Nobody can pay there.</li><li>The pond is our own 3D drawing, made with AI tools. It is not a true picture of Joe’s Pond.</li><li>The rules for selling such tickets are yours to decide, as today. We do not give legal advice.</li><li>There is no price here. We would like to talk first.</li></ul>
+<h3>Next step</h3><p>20 minutes on a call, in your hours, with the person who types the most tickets. Rajeev Kumar, Founder and CEO, rajeev@pytechdigital.com, +91 97116 23561. Mudit Square, 24, Institutional Area, Sector 32, Gurugram 122001, India.</p></body></html>'''
+open('/tmp/f/pdf/p.html','w').write(H)

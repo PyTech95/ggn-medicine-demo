@@ -1,0 +1,38 @@
+To: pjhebert@charter.net
+From: rajeev@pytechdigital.com
+Subject: 16,000 Ice Out tickets: a faster way to type them, in a working demo
+
+Dear Joe Hebert,
+
+Please share this with your Ice Out committee.
+
+Over 16,000 guesses came in last spring, and volunteers type the paper ones into a database. Your newsletter asks for new volunteers. We thought about those evenings and built a small working demo.
+
+Type 420 and 420p, and it reads "Tuesday, April 20, 4:20 p.m." If a ticket says only 6:15, it asks: morning or evening? When the clock stops, you enter the minute and the closest tickets are there at once. We tried your 2026 result: 6:20 and 6:22 share when the clock says 6:21.
+
+1. The demo:
+https://neighborhood-site-concept.onrender.com/iceout/
+Move the day, move the hour, then press "Let the ice go".
+
+2. DEMO LOGIN, no password needed:
+https://neighborhood-site-concept.onrender.com/iceout/login.html
+You can be the person who types tickets, the one at the clock, or the one who counts the money. All three are made up.
+
+A video of 41 seconds:
+https://neighborhood-site-concept.onrender.com/iceout/demo.mp4
+
+Three pages to read:
+https://neighborhood-site-concept.onrender.com/iceout/proposal.pdf
+
+The block, the clock and the one-dollar ticket stay as they are. This spring you could try only the typing page, next to your present database, and see if both name the same winner.
+
+The 39 dates in the demo are from your website. All tickets, names and sums are made up, and the pond is our own 3D drawing, made with AI tools. It is not an official site, and nobody can pay there.
+
+The real one would be fully customized for you, with strong security, and so easy to edit that a ten-year-old could change a text. We are PyTech Digital, 15 people in Gurugram, India. We have not built an ice out contest before, so please judge us by the demo.
+
+Would 20 minutes on a call suit you in January? We would most like to listen to the person who types the most tickets.
+
+Kind regards,
+Rajeev Kumar
+Founder and CEO, PyTech Digital Private Limited
+https://pytechdigital.com
