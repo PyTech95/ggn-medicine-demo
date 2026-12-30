@@ -1,0 +1,37 @@
+To: secretary@fopv.org.uk
+From: rajeev@pytechdigital.com
+Subject: Six ducks and six numbers: the system you could not find
+
+Dear Friends of the Porter Valley,
+
+On your duck race page you write that you have been unable to find an online solution that sells ducks in multiples of six and sends the buyer the list of numbers. We liked the race so much that we built a small working demo of it.
+
+You say how many families of six you want, and your numbers are there at once. No virtual seats, no search box, and nobody can get the same duck twice. The cafés and race day use the same list, so when a duck comes out of the tube, you know whose it is.
+
+1. The demo (take six ducks and race them):
+https://neighborhood-site-concept.onrender.com/ducks/
+
+2. DEMO LOGIN, no password needed:
+https://neighborhood-site-concept.onrender.com/ducks/login.html
+You can sell ducks at the café, type the winners at the finish, or ring them about their prizes. All three people are made up.
+
+A video of 42 seconds:
+https://neighborhood-site-concept.onrender.com/ducks/demo.mp4
+
+Three pages to read:
+https://neighborhood-site-concept.onrender.com/ducks/proposal.pdf
+
+Prices, the 2,500 ducks and the rules are from your website. Buyers, winners and prizes are examples. The river is our own 3D drawing, made with AI tools, and not a true picture of Endcliffe Park. The demo sells nothing and takes no money.
+
+One small thing we noticed on 30 December: under "Other ways to buy", your page still says "In Person - From [date]".
+
+The real system would be fully customized for you, with strong security, and so easy to edit that a ten-year-old could change a text. Card payments would go straight to your own account. We are PyTech Digital, 15 people in Gurugram, India. We have not built a system for a duck race before, and we would like to learn how your day works.
+
+Would you have 20 minutes for a call in January? If it should be ready for Easter Monday, 29 March, early January would be best.
+
+Kind regards,
+Rajeev Kumar
+Founder and CEO, PyTech Digital Private Limited
+https://pytechdigital.com
+
+If this is not for you, a short "no, thank you" is enough, and we will not write again.
