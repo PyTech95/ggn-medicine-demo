@@ -1,0 +1,36 @@
+To: scopeloans@denverastro.org
+From: rajeev@pytechdigital.com
+Subject: Which telescope is at home? A working demo for your loan program
+
+Dear telescope loan team of the Denver Astronomical Society,
+
+Your loan page has a wonderful list and clear rules. What it cannot say is which telescope is at home today, so every loan starts with an email that one of you has to answer. We built a small working demo where the page answers.
+
+A member chooses what they would like to see: the Moon, Saturn, the Orion Nebula, the Sun. The telescope turns there, under the sky of Denver, and the page names the right one from your list, and the day it can be picked up. It knows your rules: three months of membership, or one for an 8-inch Dobsonian, and one month more only if nobody is waiting.
+
+1. The demo:
+https://neighborhood-site-concept.onrender.com/scope/
+There is also a button for red light.
+
+2. DEMO LOGIN, no password needed:
+https://neighborhood-site-concept.onrender.com/scope/login.html
+You can be the person who lends, the one who takes back, or the one who keeps the deposits. All three are made up.
+
+A video of 41 seconds, without sound:
+https://neighborhood-site-concept.onrender.com/scope/demo.mp4
+
+Three pages to read:
+https://neighborhood-site-concept.onrender.com/scope/proposal.pdf
+
+The equipment, the numbers and the rules are from your page, read on December 30. Loans, people and pick-up days are made up. The stars are in their true places; the telescope and most views in the eyepiece are our own drawings, made with AI tools. It is not an official site, and nothing can be borrowed there.
+
+One small thing we saw: on your loan page the address scopeloans@ may open as scopeloan@, without the s, when somebody clicks it.
+
+The real one would be fully customized for you, with strong security, and so easy to edit that a ten-year-old could change a text. We are PyTech Digital, 15 people in Gurugram, India. We have not built a loan system for telescopes before, so please judge us by the demo.
+
+Would 20 minutes on a call suit you in January? We would most like to listen to the person who answers the loan emails.
+
+Clear skies,
+Rajeev Kumar
+Founder and CEO, PyTech Digital Private Limited
+https://pytechdigital.com
