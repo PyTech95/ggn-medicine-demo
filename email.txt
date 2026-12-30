@@ -1,0 +1,38 @@
+To: matt@fayettevillewv.gov
+From: rajeev@pytechdigital.com
+Subject: Website RFP 2026: please add us to your vendor list, three questions and a working demo
+
+Dear Mr. Diederich,
+
+We have read the Town's Website RFP 2026 and would like to take part. Please add PyTech Digital to the vendors who receive the answers on January 13.
+
+You ask for services, meetings and documents within two clicks from any page, for everybody. We built a small working demo of that idea. Type "burn leaves" and the permit form is there. The Fire Department signs it on screen, and the resident sees that it is signed.
+
+1. The demo:
+https://neighborhood-site-concept.onrender.com/gorge/
+
+2. DEMO LOGIN, no password needed:
+https://neighborhood-site-concept.onrender.com/gorge/login.html
+You can be the town clerk, the Fire Department or the person who writes the news. All three are made up.
+
+A video of 35 seconds:
+https://neighborhood-site-concept.onrender.com/gorge/demo.mp4
+
+Three pages to read (a first note, not our full proposal):
+https://neighborhood-site-concept.onrender.com/gorge/proposal.pdf
+
+Our three questions:
+1. We are a company in Gurugram, India, and work remotely. Is a vendor outside the United States eligible, and may finalists present by video on February 4?
+2. About how many pages and PDF documents should move to the new site, and must the older PDFs become accessible before launch?
+3. Should Xpress-pay open as a link, or is there a connection the new site should use?
+
+Services, fees and hours in the demo are from your website. People, requests, agendas and notices are examples. The bridge is our own 3D drawing, made with AI tools. It is not an official site, and nothing reaches the Town.
+
+The real site would be fully customized for you, with strong security, and so easy to edit that a ten-year-old could change a text. We are 15 people, and our own staff does the work. We have not built a website for a town government before, so please judge us by the demo.
+
+If you have 20 minutes for a call in January, we would be glad to listen first.
+
+Kind regards,
+Rajeev Kumar
+Founder and CEO, PyTech Digital Private Limited
+https://pytechdigital.com
