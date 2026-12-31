@@ -748,6 +748,11 @@ def test_v8_calls_profiles_invite():
     # the invite link and the code check
     assert call("GET", "/api/ref/ankit250")["name"] == "Ankit"
     assert requests.get(B + "/api/ref/NOPE99").status_code == 404
+    # App Review 2.3.10: an iPhone sees no other store
+    iph = requests.get(B + "/r/ANKIT250", headers={"User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)"}).text
+    assert "App Store" in iph and "Google Play" not in iph
+    droid = requests.get(B + "/r/ANKIT250", headers={"User-Agent": "Mozilla/5.0 (Linux; Android 15)"}).text
+    assert "Google Play" in droid and "App Store" not in droid
     page = requests.get(B + "/r/ANKIT250").text
     assert "ANKIT250" in page and "referrer=ref%3DANKIT250" in page and "apps.apple.com" in page
 

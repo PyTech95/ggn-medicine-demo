@@ -10,19 +10,21 @@ function authFrame(title, sub, body, opts = {}) {
       <p class="tiny muted center mt"><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/delete-account">Delete account</a>${APP ? '' : ` · <a href="/">${esc(BRAND().name)} website</a>`}</p></div></div></div>`;
 }
 
-/* ------------------------------------------------------------ location before anything else (inside the app) */
+/* ------------------------------------------------------------ location before anything else (inside the app)
+   App Review (5.1.1 iv, 31 Dec 2026): the button before the system question says "Continue", never "Allow", and on iPhone
+   a person who says no can still use the app (ensureLocation in v5.js). */
 async function locationFirst() {
   if (!locNeeded() || S.locOk) return true;
   let asked = false;
   try { asked = localStorage.getItem('ggn_loc_asked') === '1'; } catch (e) { /* ignore */ }
   if (asked) return ensureLocation();
   const B = BRAND();
-  authFrame('Allow location', `${esc(B.name)} uses your location to find the nearest collector, lab and medical shop, and to pin your address on the map.`,
+  authFrame('Care near you', `${esc(B.name)} uses your location to find the nearest collector, lab and medical shop, and to pin your address on the map.`,
     `<div class="card"><b>Why we ask</b><ul class="small">
        <li>Show labs and medical shops near you, with distance and delivery charge.</li>
        <li>Send the collector or rider to the right door.</li>
        <li>We use it only while you use the app.</li></ul></div>
-     <button class="btn green block mt" id="locgo">Allow location</button>`, { small: true });
+     <button class="btn green block mt" id="locgo">Continue</button>`, { small: true });
   return new Promise(res => {
     $('#locgo').onclick = async () => {
       try { localStorage.setItem('ggn_loc_asked', '1'); } catch (e) { /* ignore */ }

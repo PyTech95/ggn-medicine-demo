@@ -12,16 +12,27 @@ function getLoc(timeout = 12000) {
       e => res({ err: e.code === 1 ? 'denied' : 'unavailable' }), { enableHighAccuracy: true, timeout, maximumAge: 120000 });
   });
 }
+const IOS = /iPhone|iPad|SwansetuApp\S* iOS/.test(navigator.userAgent);
+function skipLocation() { try { localStorage.setItem('ggn_loc_skip', '1'); } catch (e) { /* ignore */ } S.locOk = true; route(); }
 async function ensureLocation() {
   if (!locNeeded() || S.locOk) return true;
   const r = await getLoc();
   if (r.lat) { S.locOk = true; S.loc = r; try { localStorage.setItem('ggn_loc', JSON.stringify(r)); } catch (e) { /* ignore */ } return true; }
+  if (IOS) { let skip = false; try { skip = localStorage.getItem('ggn_loc_skip') === '1'; } catch (e) { /* ignore */ } if (skip) { S.locOk = true; return true; } }
   if (r.err === 'unavailable' || r.err === 'none') { S.locOk = true; return true; }   // no GPS fix right now: do not lock anyone out
   const B = BRAND();
+  if (IOS) {   // Apple: respect the answer. Say what location is for, link to Settings, and let the person go on
+    authFrame('Location is off', `You can use ${esc(B.name)} without it.`,
+      `<div class="card"><b>What location adds</b><ul class="small"><li>Labs and medical shops sorted by distance.</li><li>Your address pinned on the map for the collector or rider.</li></ul>
+        <p class="small muted">Without it, type your address and place the pin yourself. You can change this at any time in Settings.</p></div>
+       <button class="btn green block mt" onclick="skipLocation()">Continue without location</button>
+       <a class="btn ghost block mt" href="app-settings:">Open Settings</a>`, { small: true });
+    return false;
+  }
   $('#app').innerHTML = `<div class="m-wrap"><div class="m-shell" style="background:#fff"><div class="app-hero">${LOGO_FULL}<h1>Turn on location</h1>
     <p>${esc(B.name)} needs your location to find the nearest collector, lab and medicine shop and to pin your address.</p></div>
     <div class="m-body"><div class="card"><b>How to allow it</b><ol class="small">
-      <li>Open your phone’s <b>Settings</b>.</li><li>Find <b>${esc(B.name)}</b> (on Android: Apps → ${esc(B.name)} → Permissions).</li>
+      <li>Open your phone’s <b>Settings</b>.</li><li>Find <b>${esc(B.name)}</b> (under Apps → ${esc(B.name)} → Permissions).</li>
       <li>Set Location to <b>Allow while using the app</b>, then come back here.</li></ol></div>
       <button class="btn green block mt" onclick="route()">I have turned it on</button>
       <p class="tiny muted center mt">We use your location only while you use the app. <a href="/privacy">Privacy</a></p></div></div></div>`;

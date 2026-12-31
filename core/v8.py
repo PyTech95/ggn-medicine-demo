@@ -5,6 +5,7 @@ Calls use WebRTC in the browser or app; this server only passes the call set-up 
 network candidates) and the ringing state. Audio goes directly between the two phones, or through the TURN relay
 when TURN_URLS and TURN_SECRET are set.
 """
+import re
 import base64
 import hashlib
 import hmac
@@ -77,6 +78,10 @@ def invite(code: str, req: Request):
     first = E((u["name"] or "").split(" ")[0])
     c = E(u["ref_code"])
     play, ios = store_links(u["ref_code"])
+    ua = req.headers.get("user-agent", "")          # one store for a phone, both on a computer
+    apple, droid = bool(re.search("iPhone|iPad", ua)), "Android" in ua
+    stores = ("" if apple else f'<a class="btn mari" href="{E(play)}" rel="noopener">Get it on Google Play</a>\n') + (
+        "" if droid else f'<a class="btn {"mari" if apple else "on-dark"}" href="{E(ios)}" rel="noopener">Download on the App Store</a>')
     friend = int(setting("referral_welcome"))
     welcome = int(setting("welcome_bonus") or 0)
     body = f"""<section class="invite"><div class="wrap narrow">
@@ -86,8 +91,7 @@ def invite(code: str, req: Request):
 more after your first order.</p>
 <div class="inv-code"><span>Your code</span><b id="invc">{c}</b>
 <button type="button" class="btn ghost" onclick="navigator.clipboard&&navigator.clipboard.writeText('{c}').then(()=>{{this.textContent='Copied'}})">Copy</button></div>
-<div class="inv-stores"><a class="btn mari" href="{E(play)}" rel="noopener">Get it on Google Play</a>
-<a class="btn on-dark" href="{E(ios)}" rel="noopener">Download on the App Store</a></div>
+<div class="inv-stores">{stores}</div>
 <p class="inv-web">Or <a href="/app?ref={c}#/signup/patient">sign up on the web</a>. In the iPhone app, type the code when you sign up.</p>
 </div></section>"""
     return page(req, f"{(u['name'] or '').split(' ')[0]} invited you to {B['name']}",
